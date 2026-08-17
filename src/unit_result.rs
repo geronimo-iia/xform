@@ -17,14 +17,55 @@ impl UnitError {
 /// - `Silent(S)` — step consumed input without producing output; continue
 /// - `Done(S, Option<O>)` — step signals termination (with optional final output)
 /// - `Fail(S, UnitError)` — step failed; error recovery possible via `or_else`
-/// - `Yield(S)` — step requests suspension; scheduler resumes later
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// - `Yield(S, YieldToken)` — step suspends; scheduler resumes when token is signalled
+///
+/// `PartialEq`: two `Yield` variants are equal iff their states are equal (token ignored).
+/// `Clone`: clones the `YieldToken` (shared readiness flag — both clones see the resume).
 pub enum UnitResult<S, O> {
     Emit(S, O),
     Silent(S),
     Done(S, Option<O>),
     Fail(S, UnitError),
-    Yield(S),
+    Yield(S, crate::scheduler::YieldToken),
+}
+
+impl<S: Clone, O: Clone> Clone for UnitResult<S, O> {
+    fn clone(&self) -> Self {
+        match self {
+            UnitResult::Emit(s, o) => UnitResult::Emit(s.clone(), o.clone()),
+            UnitResult::Silent(s) => UnitResult::Silent(s.clone()),
+            UnitResult::Done(s, o) => UnitResult::Done(s.clone(), o.clone()),
+            UnitResult::Fail(s, e) => UnitResult::Fail(s.clone(), e.clone()),
+            UnitResult::Yield(s, t) => UnitResult::Yield(s.clone(), t.clone()),
+        }
+    }
+}
+
+impl<S: PartialEq, O: PartialEq> PartialEq for UnitResult<S, O> {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (UnitResult::Emit(s1, o1), UnitResult::Emit(s2, o2)) => s1 == s2 && o1 == o2,
+            (UnitResult::Silent(s1), UnitResult::Silent(s2)) => s1 == s2,
+            (UnitResult::Done(s1, o1), UnitResult::Done(s2, o2)) => s1 == s2 && o1 == o2,
+            (UnitResult::Fail(s1, e1), UnitResult::Fail(s2, e2)) => s1 == s2 && e1 == e2,
+            (UnitResult::Yield(s1, _), UnitResult::Yield(s2, _)) => s1 == s2,
+            _ => false,
+        }
+    }
+}
+
+impl<S: Eq, O: Eq> Eq for UnitResult<S, O> {}
+
+impl<S: std::fmt::Debug, O: std::fmt::Debug> std::fmt::Debug for UnitResult<S, O> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            UnitResult::Emit(s, o) => write!(f, "Emit({s:?}, {o:?})"),
+            UnitResult::Silent(s) => write!(f, "Silent({s:?})"),
+            UnitResult::Done(s, o) => write!(f, "Done({s:?}, {o:?})"),
+            UnitResult::Fail(s, e) => write!(f, "Fail({s:?}, {e:?})"),
+            UnitResult::Yield(s, _) => write!(f, "Yield({s:?}, <token>)"),
+        }
+    }
 }
 
 impl<S, O> UnitResult<S, O> {
@@ -36,7 +77,7 @@ impl<S, O> UnitResult<S, O> {
             UnitResult::Silent(s) => UnitResult::Silent(s),
             UnitResult::Done(s, o) => UnitResult::Done(s, o.map(f)),
             UnitResult::Fail(s, e) => UnitResult::Fail(s, e),
-            UnitResult::Yield(s) => UnitResult::Yield(s),
+            UnitResult::Yield(s, t) => UnitResult::Yield(s, t),
         }
     }
 
@@ -46,7 +87,7 @@ impl<S, O> UnitResult<S, O> {
             UnitResult::Silent(s) => UnitResult::Silent(f(s)),
             UnitResult::Done(s, o) => UnitResult::Done(f(s), o),
             UnitResult::Fail(s, e) => UnitResult::Fail(f(s), e),
-            UnitResult::Yield(s) => UnitResult::Yield(f(s)),
+            UnitResult::Yield(s, t) => UnitResult::Yield(f(s), t),
         }
     }
 
@@ -63,7 +104,7 @@ impl<S, O> UnitResult<S, O> {
             UnitResult::Silent(s) => UnitResult::Silent(s),
             UnitResult::Done(s, _) => UnitResult::Done(s, None),
             UnitResult::Fail(s, e) => UnitResult::Fail(s, e),
-            UnitResult::Yield(s) => UnitResult::Yield(s),
+            UnitResult::Yield(s, t) => UnitResult::Yield(s, t),
         }
     }
 
@@ -96,7 +137,7 @@ impl<S, O> UnitResult<S, O> {
             | UnitResult::Silent(s)
             | UnitResult::Done(s, _)
             | UnitResult::Fail(s, _)
-            | UnitResult::Yield(s) => s,
+            | UnitResult::Yield(s, _) => s,
         }
     }
 
@@ -106,7 +147,7 @@ impl<S, O> UnitResult<S, O> {
             | UnitResult::Silent(s)
             | UnitResult::Done(s, _)
             | UnitResult::Fail(s, _)
-            | UnitResult::Yield(s) => s,
+            | UnitResult::Yield(s, _) => s,
         }
     }
 }

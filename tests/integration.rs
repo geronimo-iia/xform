@@ -1,7 +1,7 @@
 use xform::{
     FlatMap, Filter, Inverter, Map, Node, NodeMapState, Outcome, Parallel, ParallelPolicy,
     Reducer, Repeat, Scan, Selector, Sequence, Step, Take, TakeWhile, Transducer, UnitError,
-    UnitResult, transduce,
+    UnitResult, YieldToken, transduce,
 };
 
 // ---- Vec sink ----
@@ -114,6 +114,46 @@ fn unit_result_or_else_skips_emit() {
     let r: UnitResult<i32, i32> = UnitResult::Emit(10, 5);
     let r2 = r.or_else(|s, _| UnitResult::Emit(s, 99));
     assert_eq!(r2, UnitResult::Emit(10, 5));
+}
+
+// ---- YieldToken / SimpleScheduler tests ----
+
+#[test]
+fn yield_token_not_ready_until_resumed() {
+    let (token, handle) = YieldToken::new();
+    assert!(!token.is_ready());
+    handle.resume();
+    assert!(token.is_ready());
+}
+
+#[test]
+fn yield_token_resume_two_phase_step() {
+    use xform::SimpleScheduler;
+
+    let (token, handle) = YieldToken::new();
+    let r: UnitResult<i32, String> = UnitResult::Yield(0, token);
+
+    // Before resume: scheduler tick does nothing
+    let mut sched: SimpleScheduler<i32, String> = SimpleScheduler::new();
+    if let UnitResult::Yield(s, t) = r {
+        sched.enqueue(s, t, |state| UnitResult::Emit(state + 1, "done".to_string()));
+    }
+    let results = sched.tick();
+    assert!(results.is_empty()); // not ready yet
+
+    handle.resume();
+    let results = sched.tick();
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0], UnitResult::Emit(1, "done".to_string()));
+    assert!(sched.is_empty());
+}
+
+#[test]
+fn yield_propagates_through_and_then() {
+    let (token, _handle) = YieldToken::new();
+    let r: UnitResult<i32, i32> = UnitResult::Yield(5, token);
+    let r2 = r.and_then(|s, o| UnitResult::Emit(s, o * 2));
+    assert!(matches!(r2, UnitResult::Yield(5, _)));
 }
 
 // ---- Node tests ----

@@ -80,7 +80,7 @@ cargo publish --dry-run
 
 ## Post-v0.1 — Open Questions Roadmap
 
-Plans: `plans/2026-08-17-v0.2.md` (7 tasks) · `plans/2026-08-17-v0.3.md` (3 tasks)
+Plans: `plans/2026-08-17-v0.2.md` (7 tasks) · `plans/2026-08-17-v0.3.md` (3 tasks) · `plans/2026-08-17-v0.4.md` (4 tasks)
 
 
 
