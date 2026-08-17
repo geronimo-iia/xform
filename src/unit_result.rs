@@ -18,6 +18,7 @@ impl UnitError {
 /// - `Done(S, Option<O>)` — step signals termination (with optional final output)
 /// - `Fail(S, UnitError)` — step failed; error recovery possible via `or_else`
 /// - `Yield(S, YieldToken)` — step suspends; scheduler resumes when token is signalled
+/// - `FlatEmit(S, Vec<O>)` — step produced multiple outputs; use `flat_map_emit` to reduce
 ///
 /// `PartialEq`: two `Yield` variants are equal iff their states are equal (token ignored).
 /// `Clone`: clones the `YieldToken` (shared readiness flag — both clones see the resume).
@@ -27,6 +28,7 @@ pub enum UnitResult<S, O> {
     Done(S, Option<O>),
     Fail(S, UnitError),
     Yield(S, crate::scheduler::YieldToken),
+    FlatEmit(S, Vec<O>),
 }
 
 impl<S: Clone, O: Clone> Clone for UnitResult<S, O> {
@@ -37,6 +39,7 @@ impl<S: Clone, O: Clone> Clone for UnitResult<S, O> {
             UnitResult::Done(s, o) => UnitResult::Done(s.clone(), o.clone()),
             UnitResult::Fail(s, e) => UnitResult::Fail(s.clone(), e.clone()),
             UnitResult::Yield(s, t) => UnitResult::Yield(s.clone(), t.clone()),
+            UnitResult::FlatEmit(s, items) => UnitResult::FlatEmit(s.clone(), items.clone()),
         }
     }
 }
@@ -49,6 +52,7 @@ impl<S: PartialEq, O: PartialEq> PartialEq for UnitResult<S, O> {
             (UnitResult::Done(s1, o1), UnitResult::Done(s2, o2)) => s1 == s2 && o1 == o2,
             (UnitResult::Fail(s1, e1), UnitResult::Fail(s2, e2)) => s1 == s2 && e1 == e2,
             (UnitResult::Yield(s1, _), UnitResult::Yield(s2, _)) => s1 == s2,
+            (UnitResult::FlatEmit(s1, i1), UnitResult::FlatEmit(s2, i2)) => s1 == s2 && i1 == i2,
             _ => false,
         }
     }
@@ -64,6 +68,7 @@ impl<S: std::fmt::Debug, O: std::fmt::Debug> std::fmt::Debug for UnitResult<S, O
             UnitResult::Done(s, o) => write!(f, "Done({s:?}, {o:?})"),
             UnitResult::Fail(s, e) => write!(f, "Fail({s:?}, {e:?})"),
             UnitResult::Yield(s, _) => write!(f, "Yield({s:?}, <token>)"),
+            UnitResult::FlatEmit(s, items) => write!(f, "FlatEmit({s:?}, {items:?})"),
         }
     }
 }
@@ -71,13 +76,15 @@ impl<S: std::fmt::Debug, O: std::fmt::Debug> std::fmt::Debug for UnitResult<S, O
 impl<S, O> UnitResult<S, O> {
     // --- Functor ---
 
-    pub fn map<O2>(self, f: impl FnOnce(O) -> O2) -> UnitResult<S, O2> {
+    /// Map over the output value. Takes `Fn` (not `FnOnce`) to support `FlatEmit` items.
+    pub fn map<O2>(self, f: impl Fn(O) -> O2) -> UnitResult<S, O2> {
         match self {
             UnitResult::Emit(s, o) => UnitResult::Emit(s, f(o)),
             UnitResult::Silent(s) => UnitResult::Silent(s),
             UnitResult::Done(s, o) => UnitResult::Done(s, o.map(f)),
             UnitResult::Fail(s, e) => UnitResult::Fail(s, e),
             UnitResult::Yield(s, t) => UnitResult::Yield(s, t),
+            UnitResult::FlatEmit(s, items) => UnitResult::FlatEmit(s, items.into_iter().map(f).collect()),
         }
     }
 
@@ -88,13 +95,14 @@ impl<S, O> UnitResult<S, O> {
             UnitResult::Done(s, o) => UnitResult::Done(f(s), o),
             UnitResult::Fail(s, e) => UnitResult::Fail(f(s), e),
             UnitResult::Yield(s, t) => UnitResult::Yield(f(s), t),
+            UnitResult::FlatEmit(s, items) => UnitResult::FlatEmit(f(s), items),
         }
     }
 
     // --- Monad ---
 
     /// Chain: if this step emitted, feed state + output to `f`.
-    /// Propagates Silent/Done/Fail/Yield unchanged.
+    /// Propagates Silent/Done/Fail/Yield/FlatEmit unchanged.
     pub fn and_then<O2>(
         self,
         f: impl FnOnce(S, O) -> UnitResult<S, O2>,
@@ -105,6 +113,8 @@ impl<S, O> UnitResult<S, O> {
             UnitResult::Done(s, _) => UnitResult::Done(s, None),
             UnitResult::Fail(s, e) => UnitResult::Fail(s, e),
             UnitResult::Yield(s, t) => UnitResult::Yield(s, t),
+            // FlatEmit is not a single Emit — caller must use flat_map_emit to reduce first.
+            UnitResult::FlatEmit(s, _) => UnitResult::Silent(s),
         }
     }
 
@@ -121,10 +131,32 @@ impl<S, O> UnitResult<S, O> {
         }
     }
 
+    // --- FlatEmit ---
+
+    /// Reduce a `FlatEmit` (or single `Emit`) into a new `UnitResult` via `f(state, items)`.
+    /// Other variants pass through unchanged.
+    pub fn flat_map_emit<O2>(
+        self,
+        f: impl FnOnce(S, Vec<O>) -> UnitResult<S, O2>,
+    ) -> UnitResult<S, O2> {
+        match self {
+            UnitResult::FlatEmit(s, items) => f(s, items),
+            UnitResult::Emit(s, o) => f(s, vec![o]),
+            UnitResult::Silent(s) => UnitResult::Silent(s),
+            UnitResult::Done(s, _) => UnitResult::Done(s, None),
+            UnitResult::Fail(s, e) => UnitResult::Fail(s, e),
+            UnitResult::Yield(s, t) => UnitResult::Yield(s, t),
+        }
+    }
+
     // --- Utilities ---
 
     pub fn is_emit(&self) -> bool {
         matches!(self, UnitResult::Emit(_, _))
+    }
+
+    pub fn is_flat_emit(&self) -> bool {
+        matches!(self, UnitResult::FlatEmit(_, _))
     }
 
     pub fn is_terminal(&self) -> bool {
@@ -137,7 +169,8 @@ impl<S, O> UnitResult<S, O> {
             | UnitResult::Silent(s)
             | UnitResult::Done(s, _)
             | UnitResult::Fail(s, _)
-            | UnitResult::Yield(s, _) => s,
+            | UnitResult::Yield(s, _)
+            | UnitResult::FlatEmit(s, _) => s,
         }
     }
 
@@ -147,7 +180,8 @@ impl<S, O> UnitResult<S, O> {
             | UnitResult::Silent(s)
             | UnitResult::Done(s, _)
             | UnitResult::Fail(s, _)
-            | UnitResult::Yield(s, _) => s,
+            | UnitResult::Yield(s, _)
+            | UnitResult::FlatEmit(s, _) => s,
         }
     }
 }

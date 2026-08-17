@@ -116,6 +116,41 @@ fn unit_result_or_else_skips_emit() {
     assert_eq!(r2, UnitResult::Emit(10, 5));
 }
 
+// ---- FlatEmit tests ----
+
+#[test]
+fn flat_emit_chains_via_flat_map_emit() {
+    let r: UnitResult<i32, i32> = UnitResult::FlatEmit(0, vec![1, 2, 3]);
+    let chained = r.flat_map_emit(|s, items| {
+        let sum: i32 = items.iter().sum();
+        UnitResult::Emit(s + sum, sum)
+    });
+    assert_eq!(chained, UnitResult::Emit(6, 6));
+}
+
+#[test]
+fn flat_emit_single_emit_treated_as_flat_emit() {
+    let r: UnitResult<i32, i32> = UnitResult::Emit(0, 5);
+    let chained = r.flat_map_emit(|s, items| {
+        UnitResult::Emit(s, items.into_iter().sum())
+    });
+    assert_eq!(chained, UnitResult::Emit(0, 5));
+}
+
+#[test]
+fn flat_emit_map_applies_to_each_item() {
+    let r: UnitResult<i32, i32> = UnitResult::FlatEmit(0, vec![1, 2, 3]);
+    let mapped = r.map(|x| x * 10);
+    assert_eq!(mapped, UnitResult::FlatEmit(0, vec![10, 20, 30]));
+}
+
+#[test]
+fn flat_emit_and_then_returns_silent() {
+    let r: UnitResult<i32, i32> = UnitResult::FlatEmit(5, vec![1, 2]);
+    let chained = r.and_then(|s, o| UnitResult::Emit(s, o * 10));
+    assert_eq!(chained, UnitResult::Silent(5));
+}
+
 // ---- YieldToken / SimpleScheduler tests ----
 
 #[test]

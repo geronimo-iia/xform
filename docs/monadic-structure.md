@@ -16,7 +16,8 @@ enum UnitResult<S, O> {
     Silent(S),          // step consumed input, no output; continue
     Done(S, Option<O>), // step signals termination
     Fail(S, UnitError), // step failed; recovery available via or_else
-    Yield(S),           // step requests suspension; scheduler resumes later
+    Yield(S, YieldToken), // step suspends; scheduler resumes when token is signalled
+    FlatEmit(S, Vec<O>),  // step produced multiple outputs; reduce via flat_map_emit
 }
 ```
 
@@ -26,8 +27,8 @@ enum UnitResult<S, O> {
 
 ```rust
 impl<S, O> UnitResult<S, O> {
-    // Functor
-    fn map<O2>(self, f: impl FnOnce(O) -> O2) -> UnitResult<S, O2>;
+    // Functor — map takes Fn (not FnOnce) to support FlatEmit's Vec<O>
+    fn map<O2>(self, f: impl Fn(O) -> O2) -> UnitResult<S, O2>;
     fn map_state<S2>(self, f: impl FnOnce(S) -> S2) -> UnitResult<S2, O>;
 
     // Monad
@@ -36,8 +37,12 @@ impl<S, O> UnitResult<S, O> {
     // MonadError
     fn or_else(self, f: impl FnOnce(S, UnitError) -> UnitResult<S, O>) -> UnitResult<S, O>;
 
+    // FlatEmit — reduce multi-output variant; also accepts single Emit as [o]
+    fn flat_map_emit<O2>(self, f: impl FnOnce(S, Vec<O>) -> UnitResult<S, O2>) -> UnitResult<S, O2>;
+
     // Utilities
     fn is_emit(&self) -> bool;
+    fn is_flat_emit(&self) -> bool;
     fn is_terminal(&self) -> bool;  // Done or Fail
     fn state(&self) -> &S;
     fn take_state(self) -> S;
@@ -47,11 +52,12 @@ impl<S, O> UnitResult<S, O> {
 ### `and_then` semantics
 
 ```
-Emit(s, o)   → f(s, o)          // chain continues
-Silent(s)    → Silent(s)         // no output to chain; propagate
-Done(s, _)   → Done(s, None)    // already terminated; propagate
-Fail(s, e)   → Fail(s, e)       // error; propagate unless or_else intercepts
-Yield(s)     → Yield(s)         // suspended; propagate
+Emit(s, o)        → f(s, o)          // chain continues
+Silent(s)         → Silent(s)         // no output to chain; propagate
+Done(s, _)        → Done(s, None)     // already terminated; propagate
+Fail(s, e)        → Fail(s, e)        // error; propagate unless or_else intercepts
+Yield(s, t)       → Yield(s, t)       // suspended; propagate
+FlatEmit(s, _)    → Silent(s)         // multi-output: not a single Emit; use flat_map_emit first
 ```
 
 ### `or_else` semantics (Selector / fallback)
@@ -135,8 +141,10 @@ The concrete approach is the right choice for a library crate: consumers get exc
 
 Both coexist; use `UnitResult` when composing heterogeneous stages, `ReactiveStep`/`Reaction` when building a uniform stream processor.
 
-## Open Questions
+## Design Decisions
 
-1. Should `Yield` carry a resume token (opaque handle for the scheduler) in addition to state?
-2. Multi-output variant: `Emit(S, Vec<O>)` vs repeated `Emit` — what API fits `and_then` cleanly?
-3. `zip` combinator: `UnitResult<S, O1>` × `UnitResult<S, O2>` → `UnitResult<S, (O1, O2)>` — state must match; how to handle divergent states?
+| Question | Decision |
+|----------|----------|
+| `Yield` resume token | `Yield(S, YieldToken)` — `YieldToken` wraps `Arc<AtomicBool>`; `SchedulerHandle::resume()` signals it; `SimpleScheduler` drives the queue |
+| Multi-output variant | `FlatEmit(S, Vec<O>)` — separate variant, not `Emit(S, Vec<O>)`; `and_then` treats it as `Silent` (caller must reduce via `flat_map_emit` first) |
+| `zip` combinator | Not implementable on `UnitResult` without losing one state; see `ZipReducer` at the transducer layer instead |
