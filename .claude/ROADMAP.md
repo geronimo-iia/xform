@@ -77,3 +77,26 @@ cargo test --all-features
 cargo doc --no-deps
 cargo publish --dry-run
 ```
+
+## Post-v0.1 — Open Questions Roadmap
+
+Plans: `plans/2026-08-17-v0.2.md` (7 tasks) · `plans/2026-08-17-v0.3.md` (3 tasks)
+
+
+
+All 9 remaining open questions are in scope for xform. None block v0.1.
+`zip` is the only one that might reveal a model limitation rather than an implementation gap.
+
+| Question | Target | Notes |
+|----------|--------|-------|
+| Backpressure signaling | v0.2 | `BoundedChannelDriver`; docs update |
+| Multicast driver | v0.2 | `Arc<T>` removes Clone requirement; fan-out loop |
+| Cancellation token | v0.2 | Side-channel on driver, not in accumulator |
+| Glitch-free propagation | v0.2 | `BatchDriver` — driver-level concern |
+| Priority interruption | v0.2 | `Outcome::Interrupted` variant — breaking API change |
+| Async-native transducer + async nodes | v0.2 | Behind `async` feature; needs RPITIT or `async-trait` |
+| `Yield` resume token | v0.3 | Scheduler design required first |
+| Multi-output `Emit` | v0.3 | `FlatMap` covers most cases; `Emit(Vec<O>)` is optional sugar |
+| `zip` combinator | v0.3 | Divergent state problem — may reveal model limitation |
+
+Formal compose `compose(f, g)` is a stable Rust GAT/HRTB limitation; not a roadmap item — manual nesting is the permanent idiom until the language evolves.
