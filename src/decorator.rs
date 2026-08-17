@@ -69,7 +69,7 @@ impl<Stim, N: Node<Stim>> Node<Stim> for Repeat<N> {
         match self.inner.step(state, input) {
             Outcome::Success(s) => {
                 self.count += 1;
-                if self.max.map_or(false, |m| self.count >= m) {
+                if self.max.is_some_and(|m| self.count >= m) {
                     self.count = 0;
                     self.inner.reset();
                     Outcome::Success(s)
