@@ -458,3 +458,19 @@ fn inverter_passes_interrupted_through() {
     let s2 = inv.step(inv.init(), 0); // tick 2: Interrupted (not flipped)
     assert!(s2.is_interrupted());
 }
+
+// ---- BoundedChannelDriver tests ----
+
+#[cfg(feature = "channel")]
+#[test]
+fn bounded_driver_collects_all_items() {
+    use xform::driver::{BoundedChannelDriver, Driver};
+
+    let (tx, driver) = BoundedChannelDriver::channel(2);
+    let t = std::thread::spawn(move || {
+        for i in 0..4i32 { tx.send(i).unwrap(); }
+    });
+    let result = driver.run(VecSink::new());
+    t.join().unwrap();
+    assert_eq!(result, vec![0, 1, 2, 3]);
+}

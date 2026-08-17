@@ -19,7 +19,7 @@ where
 #[cfg(feature = "channel")]
 pub mod channel;
 #[cfg(feature = "channel")]
-pub use channel::ChannelDriver;
+pub use channel::{BoundedChannelDriver, ChannelDriver};
 
 #[cfg(feature = "async")]
 pub mod async_driver;
