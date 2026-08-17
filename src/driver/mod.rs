@@ -1,7 +1,29 @@
 use crate::reducer::Reducer;
 
+pub mod cancellation;
+pub use cancellation::{CancellationHandle, CancellationToken};
+
 pub trait Driver<A> {
     fn run<R: Reducer<A>>(&self, reducer: R) -> R::Result;
+}
+
+/// Extension trait adding cancellation support to any `Driver`.
+pub trait DriverExt<A>: Driver<A> {
+    fn run_cancellable<R: Reducer<A>>(
+        &self,
+        reducer: R,
+        token: &CancellationToken,
+    ) -> R::Result;
+}
+
+impl<A, D: Driver<A>> DriverExt<A> for D {
+    fn run_cancellable<R: Reducer<A>>(
+        &self,
+        reducer: R,
+        token: &CancellationToken,
+    ) -> R::Result {
+        self.run(cancellation::CancelReducer { inner: reducer, token })
+    }
 }
 
 /// Iterator-backed driver. Wraps `transduce()` behind the `Driver` trait.

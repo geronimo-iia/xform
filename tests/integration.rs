@@ -474,3 +474,45 @@ fn bounded_driver_collects_all_items() {
     t.join().unwrap();
     assert_eq!(result, vec![0, 1, 2, 3]);
 }
+
+// ---- CancellationToken tests ----
+
+#[test]
+fn cancellation_token_stops_iter_driver() {
+    use xform::driver::{CancellationToken, DriverExt, IterDriver};
+
+    let (token, handle) = CancellationToken::new();
+    // Cancel after 3 items via a wrapper that cancels mid-run
+    struct CancelAfter3 {
+        count: usize,
+        handle: xform::driver::CancellationHandle,
+    }
+    impl Reducer<i32> for CancelAfter3 {
+        type Result = Vec<i32>;
+        fn init(&self) -> Vec<i32> { vec![] }
+        fn step(&mut self, mut acc: Vec<i32>, x: i32) -> Step<Vec<i32>> {
+            acc.push(x);
+            self.count += 1;
+            if self.count == 3 { self.handle.cancel(); }
+            Step::Continue(acc)
+        }
+        fn complete(&mut self, acc: Vec<i32>) -> Vec<i32> { acc }
+    }
+
+    let driver = IterDriver(vec![1, 2, 3, 4, 5, 6]);
+    let result = driver.run_cancellable(CancelAfter3 { count: 0, handle }, &token);
+    // stops after cancel check on next step (item 4 triggers Done)
+    assert!(result.len() <= 4);
+    assert!(result.contains(&1));
+}
+
+#[test]
+fn cancellation_handle_cancel_before_run_stops_immediately() {
+    use xform::driver::{CancellationToken, DriverExt, IterDriver};
+
+    let (token, handle) = CancellationToken::new();
+    handle.cancel(); // cancel before run
+    let driver = IterDriver(vec![1, 2, 3]);
+    let result = driver.run_cancellable(VecSink::new(), &token);
+    assert!(result.is_empty());
+}
