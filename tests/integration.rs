@@ -544,6 +544,42 @@ fn multicast_driver_single_reducer() {
     assert_eq!(results, vec![6]);
 }
 
+// ---- AsyncNode tests ----
+
+#[cfg(feature = "async-nodes")]
+mod async_node_tests {
+    use xform::async_node::AsyncNode;
+    use xform::Outcome;
+
+    struct Counter;
+
+    #[async_trait::async_trait]
+    impl AsyncNode<u32> for Counter {
+        type State = u32;
+        async fn init(&self) -> u32 { 0 }
+        async fn step(&mut self, state: u32, input: u32) -> Outcome<u32> {
+            let next = state + input;
+            if next >= 10 {
+                Outcome::Success(next)
+            } else {
+                Outcome::Running(next)
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn async_node_accumulates_until_threshold() {
+        let mut node = Counter;
+        let s0 = node.init().await;
+        let r1 = node.step(s0, 3).await;
+        assert!(matches!(r1, Outcome::Running(3)));
+        let r2 = node.step(3, 4).await;
+        assert!(matches!(r2, Outcome::Running(7)));
+        let r3 = node.step(7, 5).await;
+        assert!(matches!(r3, Outcome::Success(12)));
+    }
+}
+
 // ---- BatchDriver tests ----
 
 #[test]

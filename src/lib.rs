@@ -9,6 +9,8 @@
 pub mod composite;
 pub mod decorator;
 pub mod driver;
+#[cfg(feature = "async-nodes")]
+pub mod async_node;
 pub mod node;
 pub mod reactive;
 pub mod reducer;
