@@ -543,3 +543,31 @@ fn multicast_driver_single_reducer() {
     let results = driver.run_all(SumReducer, 1);
     assert_eq!(results, vec![6]);
 }
+
+// ---- BatchDriver tests ----
+
+#[test]
+fn batch_driver_completes_per_batch() {
+    use xform::driver::BatchDriver;
+    let driver = BatchDriver::new(vec![1, 2, 3, 4, 5, 6], 2);
+    let batches = driver.run_batched(VecSink::new());
+    assert_eq!(batches, vec![vec![1, 2], vec![3, 4], vec![5, 6]]);
+}
+
+#[test]
+fn batch_driver_partial_final_batch() {
+    use xform::driver::BatchDriver;
+    let driver = BatchDriver::new(vec![1, 2, 3, 4, 5], 2);
+    let batches = driver.run_batched(VecSink::new());
+    assert_eq!(batches, vec![vec![1, 2], vec![3, 4], vec![5]]);
+}
+
+#[test]
+fn batch_driver_step_done_stops_early() {
+    use xform::driver::BatchDriver;
+    let driver = BatchDriver::new(vec![1, 2, 3, 4, 5, 6], 2);
+    // Take(3) counter persists across batch boundaries: items 1+2 complete batch 1,
+    // item 3 triggers Step::Done mid batch 2 → two batches total
+    let batches = driver.run_batched(Take(3).apply(VecSink::new()));
+    assert_eq!(batches, vec![vec![1, 2], vec![3]]);
+}

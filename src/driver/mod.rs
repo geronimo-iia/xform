@@ -38,6 +38,9 @@ where
     }
 }
 
+pub mod batch;
+pub use batch::BatchDriver;
+
 pub mod multicast;
 pub use multicast::MulticastDriver;
 
