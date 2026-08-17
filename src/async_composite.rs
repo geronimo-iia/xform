@@ -1,0 +1,215 @@
+use crate::async_node::{AsyncNode, DynAsyncNode};
+use crate::node::{Outcome, ParallelPolicy};
+
+/// Async Sequence: await children left-to-right; abort on first `Failure`.
+pub struct AsyncSequence<Stim: Send, S: Send> {
+    children: Vec<Box<dyn DynAsyncNode<Stim, S>>>,
+    current: usize,
+}
+
+impl<Stim: Send, S: Send> AsyncSequence<Stim, S> {
+    pub fn new(children: Vec<Box<dyn DynAsyncNode<Stim, S>>>) -> Self {
+        AsyncSequence { children, current: 0 }
+    }
+}
+
+#[async_trait::async_trait]
+impl<Stim, S> AsyncNode<Stim> for AsyncSequence<Stim, S>
+where
+    Stim: Send + Clone,
+    S: Send + Default,
+{
+    type State = S;
+
+    async fn init(&self) -> S {
+        S::default()
+    }
+
+    async fn step(&mut self, state: S, input: Stim) -> Outcome<S> {
+        let mut s = state;
+        while self.current < self.children.len() {
+            match self.children[self.current].dyn_async_step(s, input.clone()).await {
+                Outcome::Running(s2) => return Outcome::Running(s2),
+                Outcome::Success(s2) => {
+                    s = s2;
+                    self.current += 1;
+                }
+                Outcome::Failure(s2) => {
+                    self.current = 0;
+                    return Outcome::Failure(s2);
+                }
+                Outcome::Interrupted(s2) => {
+                    self.current = 0;
+                    for child in &mut self.children {
+                        child.dyn_async_interrupt().await;
+                    }
+                    return Outcome::Interrupted(s2);
+                }
+            }
+        }
+        self.current = 0;
+        Outcome::Success(s)
+    }
+
+    async fn reset(&mut self) {
+        self.current = 0;
+        for child in &mut self.children {
+            child.dyn_async_reset().await;
+        }
+    }
+
+    async fn interrupt(&mut self) {
+        for child in &mut self.children {
+            child.dyn_async_interrupt().await;
+        }
+    }
+}
+
+/// Async Selector: await children left-to-right; stop on first `Success`.
+pub struct AsyncSelector<Stim: Send, S: Send> {
+    children: Vec<Box<dyn DynAsyncNode<Stim, S>>>,
+    current: usize,
+}
+
+impl<Stim: Send, S: Send> AsyncSelector<Stim, S> {
+    pub fn new(children: Vec<Box<dyn DynAsyncNode<Stim, S>>>) -> Self {
+        AsyncSelector { children, current: 0 }
+    }
+}
+
+#[async_trait::async_trait]
+impl<Stim, S> AsyncNode<Stim> for AsyncSelector<Stim, S>
+where
+    Stim: Send + Clone,
+    S: Send + Default,
+{
+    type State = S;
+
+    async fn init(&self) -> S {
+        S::default()
+    }
+
+    async fn step(&mut self, state: S, input: Stim) -> Outcome<S> {
+        let mut s = state;
+        while self.current < self.children.len() {
+            match self.children[self.current].dyn_async_step(s, input.clone()).await {
+                Outcome::Running(s2) => return Outcome::Running(s2),
+                Outcome::Success(s2) => {
+                    self.current = 0;
+                    return Outcome::Success(s2);
+                }
+                Outcome::Failure(s2) => {
+                    s = s2;
+                    self.current += 1;
+                }
+                Outcome::Interrupted(s2) => {
+                    self.current = 0;
+                    for child in &mut self.children {
+                        child.dyn_async_interrupt().await;
+                    }
+                    return Outcome::Interrupted(s2);
+                }
+            }
+        }
+        self.current = 0;
+        Outcome::Failure(s)
+    }
+
+    async fn reset(&mut self) {
+        self.current = 0;
+        for child in &mut self.children {
+            child.dyn_async_reset().await;
+        }
+    }
+
+    async fn interrupt(&mut self) {
+        for child in &mut self.children {
+            child.dyn_async_interrupt().await;
+        }
+    }
+}
+
+/// Async Parallel: await each child sequentially over the same input; merge by policy.
+///
+/// State = `Vec<S>`: one slot per child. Semantics identical to sync `Parallel`.
+///
+/// Note: children are awaited one at a time (no concurrent spawning). True concurrent
+/// child execution requires task spawning — deferred to v0.5.
+pub struct AsyncParallel<Stim: Send, S: Send> {
+    children: Vec<Box<dyn DynAsyncNode<Stim, S>>>,
+    policy: ParallelPolicy,
+}
+
+impl<Stim: Send, S: Send> AsyncParallel<Stim, S> {
+    pub fn new(children: Vec<Box<dyn DynAsyncNode<Stim, S>>>, policy: ParallelPolicy) -> Self {
+        AsyncParallel { children, policy }
+    }
+}
+
+#[async_trait::async_trait]
+impl<Stim, S> AsyncNode<Stim> for AsyncParallel<Stim, S>
+where
+    Stim: Send + Clone,
+    S: Send,
+{
+    type State = Vec<S>;
+
+    async fn init(&self) -> Vec<S> {
+        let mut states = Vec::with_capacity(self.children.len());
+        for child in &self.children {
+            states.push(child.dyn_async_init().await);
+        }
+        states
+    }
+
+    async fn step(&mut self, states: Vec<S>, input: Stim) -> Outcome<Vec<S>> {
+        let n = self.children.len();
+        let mut outcomes: Vec<Outcome<S>> = Vec::with_capacity(n);
+
+        for (s, child) in states.into_iter().zip(self.children.iter_mut()) {
+            outcomes.push(child.dyn_async_step(s, input.clone()).await);
+        }
+
+        let interrupted = outcomes.iter().any(|o| o.is_interrupted());
+        let successes = outcomes.iter().filter(|o| o.is_success()).count();
+        let failures = outcomes.iter().filter(|o| o.is_failure()).count();
+        let new_states: Vec<S> = outcomes.into_iter().map(|o| o.take_state()).collect();
+
+        if interrupted {
+            for child in &mut self.children {
+                child.dyn_async_reset().await;
+            }
+            return Outcome::Interrupted(new_states);
+        }
+
+        match self.policy {
+            ParallelPolicy::RequireAll => {
+                if failures > 0 { Outcome::Failure(new_states) }
+                else if successes == n { Outcome::Success(new_states) }
+                else { Outcome::Running(new_states) }
+            }
+            ParallelPolicy::RequireOne => {
+                if successes > 0 { Outcome::Success(new_states) }
+                else if failures == n { Outcome::Failure(new_states) }
+                else { Outcome::Running(new_states) }
+            }
+            ParallelPolicy::RequireN(k) => {
+                if successes >= k { Outcome::Success(new_states) }
+                else if failures > n - k { Outcome::Failure(new_states) }
+                else { Outcome::Running(new_states) }
+            }
+        }
+    }
+
+    async fn reset(&mut self) {
+        for child in &mut self.children {
+            child.dyn_async_reset().await;
+        }
+    }
+
+    async fn interrupt(&mut self) {
+        for child in &mut self.children {
+            child.dyn_async_interrupt().await;
+        }
+    }
+}

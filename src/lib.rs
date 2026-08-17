@@ -11,6 +11,8 @@ pub mod decorator;
 pub mod driver;
 #[cfg(feature = "async-nodes")]
 pub mod async_node;
+#[cfg(feature = "async-nodes")]
+pub mod async_composite;
 pub mod node;
 pub mod reactive;
 pub mod reducer;
@@ -18,6 +20,8 @@ pub mod scheduler;
 pub mod transducer;
 pub mod unit_result;
 
+#[cfg(feature = "async-nodes")]
+pub use async_composite::{AsyncParallel, AsyncSelector, AsyncSequence};
 pub use composite::{Parallel, Selector, Sequence};
 pub use decorator::{Inverter, NodeMapState, Repeat};
 pub use node::{DynNode, Node, Outcome, ParallelPolicy};
