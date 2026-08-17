@@ -228,3 +228,37 @@ where
         FlatMapReducer { f: self.0, inner }
     }
 }
+
+// ---- ZipReducer ----
+
+/// Fan a single input to two independent reducers and return both results as a tuple.
+///
+/// Requires `A: Clone` to feed each item to both reducers independently.
+/// Either `Done` signal terminates both.
+pub struct ZipReducer<R1, R2> {
+    pub r1: R1,
+    pub r2: R2,
+}
+
+impl<A: Clone, R1: Reducer<A>, R2: Reducer<A>> Reducer<A> for ZipReducer<R1, R2> {
+    type Result = (R1::Result, R2::Result);
+
+    fn init(&self) -> (R1::Result, R2::Result) {
+        (self.r1.init(), self.r2.init())
+    }
+
+    fn step(&mut self, (a1, a2): (R1::Result, R2::Result), item: A) -> Step<(R1::Result, R2::Result)> {
+        let s1 = self.r1.step(a1, item.clone());
+        let s2 = self.r2.step(a2, item);
+        match (s1, s2) {
+            (Step::Done(a1), Step::Done(a2)) => Step::Done((a1, a2)),
+            (Step::Done(a1), Step::Continue(a2)) => Step::Done((a1, a2)),
+            (Step::Continue(a1), Step::Done(a2)) => Step::Done((a1, a2)),
+            (Step::Continue(a1), Step::Continue(a2)) => Step::Continue((a1, a2)),
+        }
+    }
+
+    fn complete(&mut self, (a1, a2): (R1::Result, R2::Result)) -> (R1::Result, R2::Result) {
+        (self.r1.complete(a1), self.r2.complete(a2))
+    }
+}

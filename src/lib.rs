@@ -23,5 +23,5 @@ pub use decorator::{Inverter, NodeMapState, Repeat};
 pub use node::{DynNode, Node, Outcome, ParallelPolicy};
 pub use reducer::{Reducer, Step, transduce};
 pub use scheduler::{SchedulerHandle, SimpleScheduler, YieldToken};
-pub use transducer::{FlatMap, Filter, Map, Scan, Take, TakeWhile, Transducer};
+pub use transducer::{FlatMap, Filter, Map, Scan, Take, TakeWhile, Transducer, ZipReducer};
 pub use unit_result::{UnitError, UnitResult};

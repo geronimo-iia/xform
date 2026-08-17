@@ -147,4 +147,4 @@ Both coexist; use `UnitResult` when composing heterogeneous stages, `ReactiveSte
 |----------|----------|
 | `Yield` resume token | `Yield(S, YieldToken)` — `YieldToken` wraps `Arc<AtomicBool>`; `SchedulerHandle::resume()` signals it; `SimpleScheduler` drives the queue |
 | Multi-output variant | `FlatEmit(S, Vec<O>)` — separate variant, not `Emit(S, Vec<O>)`; `and_then` treats it as `Silent` (caller must reduce via `flat_map_emit` first) |
-| `zip` combinator | Not implementable on `UnitResult` without losing one state; see `ZipReducer` at the transducer layer instead |
+| `zip` combinator | Not implementable on `UnitResult<S,O>` — both arms carry independent owned `S`, merging requires discarding one (monad law violation). Correct abstraction is `ZipReducer<R1,R2>` at the transducer layer: fans a single `A: Clone` input to two independent reducers, returns `(R1::Result, R2::Result)`. `S = ()` is the only case where a `UnitResult::zip` is sound. |

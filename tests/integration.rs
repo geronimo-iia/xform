@@ -682,3 +682,62 @@ fn batch_driver_step_done_stops_early() {
     let batches = driver.run_batched(Take(3).apply(VecSink::new()));
     assert_eq!(batches, vec![vec![1, 2], vec![3]]);
 }
+
+// ---- ZipReducer tests ----
+
+#[test]
+fn zip_reducer_fans_to_two_independent_chains() {
+    use xform::{ZipReducer, reducer::{Reducer, Step, transduce}};
+
+    struct SumR;
+    impl Reducer<i32> for SumR {
+        type Result = i32;
+        fn init(&self) -> i32 { 0 }
+        fn step(&mut self, acc: i32, x: i32) -> Step<i32> { Step::Continue(acc + x) }
+        fn complete(&mut self, acc: i32) -> i32 { acc }
+    }
+
+    struct CountR;
+    impl Reducer<i32> for CountR {
+        type Result = usize;
+        fn init(&self) -> usize { 0 }
+        fn step(&mut self, acc: usize, _: i32) -> Step<usize> { Step::Continue(acc + 1) }
+        fn complete(&mut self, acc: usize) -> usize { acc }
+    }
+
+    let (sum, count) = transduce(ZipReducer { r1: SumR, r2: CountR }, vec![1, 2, 3, 4]);
+    assert_eq!(sum, 10);
+    assert_eq!(count, 4);
+}
+
+#[test]
+fn zip_reducer_stops_on_first_done() {
+    use xform::{ZipReducer, reducer::{Reducer, Step, transduce}};
+
+    struct TakeTwo { seen: usize }
+    impl Reducer<i32> for TakeTwo {
+        type Result = Vec<i32>;
+        fn init(&self) -> Vec<i32> { vec![] }
+        fn step(&mut self, mut acc: Vec<i32>, x: i32) -> Step<Vec<i32>> {
+            acc.push(x);
+            self.seen += 1;
+            if self.seen >= 2 { Step::Done(acc) } else { Step::Continue(acc) }
+        }
+        fn complete(&mut self, acc: Vec<i32>) -> Vec<i32> { acc }
+    }
+
+    struct CollectR;
+    impl Reducer<i32> for CollectR {
+        type Result = Vec<i32>;
+        fn init(&self) -> Vec<i32> { vec![] }
+        fn step(&mut self, mut acc: Vec<i32>, x: i32) -> Step<Vec<i32>> { acc.push(x); Step::Continue(acc) }
+        fn complete(&mut self, acc: Vec<i32>) -> Vec<i32> { acc }
+    }
+
+    let (limited, all) = transduce(
+        ZipReducer { r1: TakeTwo { seen: 0 }, r2: CollectR },
+        vec![1, 2, 3, 4, 5],
+    );
+    assert_eq!(limited, vec![1, 2]);
+    assert_eq!(all, vec![1, 2]);
+}
