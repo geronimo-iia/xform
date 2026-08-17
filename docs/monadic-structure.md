@@ -1,0 +1,142 @@
+# Monadic Structure
+
+`UnitResult<S, O>` — a concrete monad for composing step-function outputs without generic monad traits or higher-kinded types.
+
+## What a Monad Is (for our purposes)
+
+A monad is a pattern for chaining computations where each step may change the control flow — emit output, stay silent, terminate, fail, or suspend. The `and_then` combinator threads the chain: if the current step produced output, pass state and output to the next step; otherwise propagate the control signal unchanged.
+
+This is equivalent to Haskell's `>>=` (bind) but concrete: no HKT, no trait objects, no runtime indirection.
+
+## UnitResult: The Core Type
+
+```rust
+enum UnitResult<S, O> {
+    Emit(S, O),         // step produced output; continue
+    Silent(S),          // step consumed input, no output; continue
+    Done(S, Option<O>), // step signals termination
+    Fail(S, UnitError), // step failed; recovery available via or_else
+    Yield(S),           // step requests suspension; scheduler resumes later
+}
+```
+
+`S` is the carried state (owned, not borrowed — Rust move semantics enforce single writer). `O` is the output type. Both may differ across chain stages via `map` / `map_state`.
+
+## Combinators
+
+```rust
+impl<S, O> UnitResult<S, O> {
+    // Functor
+    fn map<O2>(self, f: impl FnOnce(O) -> O2) -> UnitResult<S, O2>;
+    fn map_state<S2>(self, f: impl FnOnce(S) -> S2) -> UnitResult<S2, O>;
+
+    // Monad
+    fn and_then<O2>(self, f: impl FnOnce(S, O) -> UnitResult<S, O2>) -> UnitResult<S, O2>;
+
+    // MonadError
+    fn or_else(self, f: impl FnOnce(S, UnitError) -> UnitResult<S, O>) -> UnitResult<S, O>;
+
+    // Utilities
+    fn is_emit(&self) -> bool;
+    fn is_terminal(&self) -> bool;  // Done or Fail
+    fn state(&self) -> &S;
+    fn take_state(self) -> S;
+}
+```
+
+### `and_then` semantics
+
+```
+Emit(s, o)   → f(s, o)          // chain continues
+Silent(s)    → Silent(s)         // no output to chain; propagate
+Done(s, _)   → Done(s, None)    // already terminated; propagate
+Fail(s, e)   → Fail(s, e)       // error; propagate unless or_else intercepts
+Yield(s)     → Yield(s)         // suspended; propagate
+```
+
+### `or_else` semantics (Selector / fallback)
+
+```
+Fail(s, e)  → f(s, e)   // failure: try recovery
+other       → other      // success/silent/done: pass through
+```
+
+This maps directly to the behavior tree Selector node: try the first child; if it fails (`Fail`), try the next child (`or_else`).
+
+## Monad Laws
+
+1. **Left identity**: `UnitResult::Emit(s, o).and_then(f) == f(s, o)`
+2. **Right identity**: `r.and_then(|s, o| UnitResult::Emit(s, o)) == r`
+3. **Associativity**: `r.and_then(f).and_then(g) == r.and_then(|s, o| f(s, o).and_then(g))`
+
+Laws hold for `Emit`; other variants short-circuit (propagate unchanged), preserving the monad contract.
+
+## Relationship to Other Monads
+
+| Standard monad | xform equivalent |
+|----------------|-----------------|
+| `Option<T>` | `Silent` (no output) vs `Emit` |
+| `Result<T, E>` | `Emit` vs `Fail` |
+| `State<S, T>` | `S` threaded through every variant |
+| `Either<L, R>` | `Fail` (left) vs `Emit` (right) |
+| `StateT<ExceptT<...>>` | full `UnitResult<S, O>` stack |
+
+`UnitResult` is roughly `StateT<ExceptT<WriterT<Identity>>>` — but concrete, so the compiler inlines everything and inference works without gymnastics.
+
+## Transducer Composition as Monad Composition
+
+Each transducer `step` call returns `Step<R>` where `R` is the accumulator. When the accumulator is `UnitResult<S, O>`, transducer composition and monadic chain composition coincide: composing two transducers is composing two functions `S × I → UnitResult<S, O>`.
+
+## Practical Examples
+
+### Pipeline with early termination
+
+```rust
+let result = step_a(state, input)
+    .and_then(|s, o| step_b(s, o))
+    .and_then(|s, o| step_c(s, o));
+// If step_a returns Silent, step_b and step_c are never called.
+```
+
+### Pipeline with fallback (BT Selector)
+
+```rust
+let result = try_primary(state, input)
+    .or_else(|s, _| try_fallback(s, input))
+    .or_else(|s, _| UnitResult::Emit(s, default_output));
+```
+
+### State transformation across stages
+
+```rust
+let result: UnitResult<StateB, Output> = step_a(state_a, input)
+    .map_state(|sa| StateB::from(sa))
+    .and_then(|sb, o| step_b(sb, o));
+```
+
+## Rust Implementation Notes
+
+No generic `Monad<M>` trait is needed. Reasons:
+
+| Approach | Trade-off |
+|----------|-----------|
+| Generic `Monad<M>` trait | Needs HKT — not in stable Rust |
+| GAT-based trait | Possible; ergonomics poor, inference struggles |
+| Concrete enum + combinators | Full monadic power, zero abstraction cost, great inference |
+
+The concrete approach is the right choice for a library crate: consumers get excellent IDE support, the compiler inlines everything, and the API is self-documenting.
+
+## Relationship to Reactive Layer
+
+`UnitResult::Fail` and `Reaction::Error` (see [observable.md](observable.md)) solve the same problem — error-in-band — at different abstraction levels:
+
+- `UnitResult` is for step-function pipelines where state and output type may change across stages (`and_then` chains)
+- `Reaction<S, E>` is for stream-processing loops driven by `reactive_transduce` where the state type is fixed across all steps
+
+Both coexist; use `UnitResult` when composing heterogeneous stages, `ReactiveStep`/`Reaction` when building a uniform stream processor.
+
+## Open Questions
+
+1. Should `Yield` carry a resume token (opaque handle for the scheduler) in addition to state?
+2. Multi-output variant: `Emit(S, Vec<O>)` vs repeated `Emit` — what API fits `and_then` cleanly?
+3. `zip` combinator: `UnitResult<S, O1>` × `UnitResult<S, O2>` → `UnitResult<S, (O1, O2)>` — state must match; how to handle divergent states?
