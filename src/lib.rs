@@ -21,7 +21,7 @@ pub mod transducer;
 pub mod unit_result;
 
 #[cfg(feature = "async-nodes")]
-pub use async_composite::{AsyncParallel, AsyncSelector, AsyncSequence};
+pub use async_composite::{AsyncParallel, AsyncSelector, AsyncSequence, ConcurrentAsyncParallel};
 pub use composite::{Parallel, Selector, Sequence};
 pub use decorator::{Inverter, NodeMapState, Repeat};
 pub use node::{DynNode, Node, Outcome, ParallelPolicy};

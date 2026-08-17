@@ -1,5 +1,6 @@
 use crate::async_node::{AsyncNode, DynAsyncNode};
 use crate::node::{Outcome, ParallelPolicy};
+use futures_util::future::join_all;
 
 /// Async Sequence: await children left-to-right; abort on first `Failure`.
 pub struct AsyncSequence<Stim: Send, S: Send> {
@@ -169,6 +170,88 @@ where
         for (s, child) in states.into_iter().zip(self.children.iter_mut()) {
             outcomes.push(child.dyn_async_step(s, input.clone()).await);
         }
+
+        let interrupted = outcomes.iter().any(|o| o.is_interrupted());
+        let successes = outcomes.iter().filter(|o| o.is_success()).count();
+        let failures = outcomes.iter().filter(|o| o.is_failure()).count();
+        let new_states: Vec<S> = outcomes.into_iter().map(|o| o.take_state()).collect();
+
+        if interrupted {
+            for child in &mut self.children {
+                child.dyn_async_reset().await;
+            }
+            return Outcome::Interrupted(new_states);
+        }
+
+        match self.policy {
+            ParallelPolicy::RequireAll => {
+                if failures > 0 { Outcome::Failure(new_states) }
+                else if successes == n { Outcome::Success(new_states) }
+                else { Outcome::Running(new_states) }
+            }
+            ParallelPolicy::RequireOne => {
+                if successes > 0 { Outcome::Success(new_states) }
+                else if failures == n { Outcome::Failure(new_states) }
+                else { Outcome::Running(new_states) }
+            }
+            ParallelPolicy::RequireN(k) => {
+                if successes >= k { Outcome::Success(new_states) }
+                else if failures > n - k { Outcome::Failure(new_states) }
+                else { Outcome::Running(new_states) }
+            }
+        }
+    }
+
+    async fn reset(&mut self) {
+        for child in &mut self.children {
+            child.dyn_async_reset().await;
+        }
+    }
+
+    async fn interrupt(&mut self) {
+        for child in &mut self.children {
+            child.dyn_async_interrupt().await;
+        }
+    }
+}
+
+/// Concurrent Async Parallel: all children polled simultaneously via `join_all`.
+///
+/// All children make progress concurrently within a single task — correct for
+/// IO-bound leaf nodes (HTTP, database, sensors). Not thread-level parallelism:
+/// children run cooperatively on the same task. True multi-threaded spawn deferred to v0.6.
+///
+/// State = `Vec<S>`: one slot per child. `ParallelPolicy` semantics identical to `AsyncParallel`.
+pub struct ConcurrentAsyncParallel<Stim: Send, S: Send> {
+    children: Vec<Box<dyn DynAsyncNode<Stim, S>>>,
+    policy: ParallelPolicy,
+}
+
+impl<Stim: Send, S: Send> ConcurrentAsyncParallel<Stim, S> {
+    pub fn new(children: Vec<Box<dyn DynAsyncNode<Stim, S>>>, policy: ParallelPolicy) -> Self {
+        ConcurrentAsyncParallel { children, policy }
+    }
+}
+
+#[async_trait::async_trait]
+impl<Stim, S> AsyncNode<Stim> for ConcurrentAsyncParallel<Stim, S>
+where
+    Stim: Send + Clone,
+    S: Send,
+{
+    type State = Vec<S>;
+
+    async fn init(&self) -> Vec<S> {
+        join_all(self.children.iter().map(|c| c.dyn_async_init())).await
+    }
+
+    async fn step(&mut self, states: Vec<S>, input: Stim) -> Outcome<Vec<S>> {
+        let n = self.children.len();
+        let futures: Vec<_> = self.children.iter_mut()
+            .zip(states.into_iter())
+            .map(|(child, s)| child.dyn_async_step(s, input.clone()))
+            .collect();
+        let outcomes: Vec<Outcome<S>> = join_all(futures).await;
 
         let interrupted = outcomes.iter().any(|o| o.is_interrupted());
         let successes = outcomes.iter().filter(|o| o.is_success()).count();

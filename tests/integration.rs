@@ -868,6 +868,157 @@ mod async_node_tests {
         let outcome = par.step(s, ()).await;
         assert!(matches!(outcome, Outcome::Success(_)));
     }
+
+    // ---- ConcurrentAsyncParallel tests ----
+
+    #[tokio::test]
+    async fn concurrent_parallel_require_all_succeeds_when_all_succeed() {
+        use xform::async_composite::ConcurrentAsyncParallel;
+        use xform::ParallelPolicy;
+
+        struct AlwaysSucceed;
+        #[async_trait::async_trait]
+        impl AsyncNode<()> for AlwaysSucceed {
+            type State = i32;
+            async fn init(&self) -> i32 { 0 }
+            async fn step(&mut self, state: i32, _: ()) -> Outcome<i32> { Outcome::Success(state + 1) }
+        }
+
+        let mut par = ConcurrentAsyncParallel::<(), i32>::new(
+            vec![Box::new(AlwaysSucceed), Box::new(AlwaysSucceed)],
+            ParallelPolicy::RequireAll,
+        );
+        let s = par.init().await;
+        let outcome = par.step(s, ()).await;
+        assert!(matches!(outcome, Outcome::Success(_)));
+        if let Outcome::Success(states) = outcome {
+            assert_eq!(states, vec![1, 1]);
+        }
+    }
+
+    #[tokio::test]
+    async fn concurrent_parallel_require_all_fails_on_any_failure() {
+        use xform::async_composite::ConcurrentAsyncParallel;
+        use xform::ParallelPolicy;
+
+        struct AlwaysFail;
+        #[async_trait::async_trait]
+        impl AsyncNode<()> for AlwaysFail {
+            type State = i32;
+            async fn init(&self) -> i32 { 0 }
+            async fn step(&mut self, state: i32, _: ()) -> Outcome<i32> { Outcome::Failure(state) }
+        }
+
+        struct AlwaysSucceed;
+        #[async_trait::async_trait]
+        impl AsyncNode<()> for AlwaysSucceed {
+            type State = i32;
+            async fn init(&self) -> i32 { 0 }
+            async fn step(&mut self, state: i32, _: ()) -> Outcome<i32> { Outcome::Success(state + 1) }
+        }
+
+        let mut par = ConcurrentAsyncParallel::<(), i32>::new(
+            vec![Box::new(AlwaysSucceed), Box::new(AlwaysFail)],
+            ParallelPolicy::RequireAll,
+        );
+        let s = par.init().await;
+        let outcome = par.step(s, ()).await;
+        assert!(matches!(outcome, Outcome::Failure(_)));
+    }
+
+    #[tokio::test]
+    async fn concurrent_parallel_require_one_succeeds_on_first_success() {
+        use xform::async_composite::ConcurrentAsyncParallel;
+        use xform::ParallelPolicy;
+
+        struct AlwaysFail;
+        #[async_trait::async_trait]
+        impl AsyncNode<()> for AlwaysFail {
+            type State = i32;
+            async fn init(&self) -> i32 { 0 }
+            async fn step(&mut self, state: i32, _: ()) -> Outcome<i32> { Outcome::Failure(state) }
+        }
+
+        struct AlwaysSucceed;
+        #[async_trait::async_trait]
+        impl AsyncNode<()> for AlwaysSucceed {
+            type State = i32;
+            async fn init(&self) -> i32 { 0 }
+            async fn step(&mut self, state: i32, _: ()) -> Outcome<i32> { Outcome::Success(state + 1) }
+        }
+
+        let mut par = ConcurrentAsyncParallel::<(), i32>::new(
+            vec![Box::new(AlwaysFail), Box::new(AlwaysSucceed)],
+            ParallelPolicy::RequireOne,
+        );
+        let s = par.init().await;
+        let outcome = par.step(s, ()).await;
+        assert!(matches!(outcome, Outcome::Success(_)));
+    }
+
+    #[tokio::test]
+    async fn concurrent_parallel_require_n_succeeds_when_enough_succeed() {
+        use xform::async_composite::ConcurrentAsyncParallel;
+        use xform::ParallelPolicy;
+
+        struct AlwaysFail;
+        #[async_trait::async_trait]
+        impl AsyncNode<()> for AlwaysFail {
+            type State = i32;
+            async fn init(&self) -> i32 { 0 }
+            async fn step(&mut self, state: i32, _: ()) -> Outcome<i32> { Outcome::Failure(state) }
+        }
+
+        struct AlwaysSucceed;
+        #[async_trait::async_trait]
+        impl AsyncNode<()> for AlwaysSucceed {
+            type State = i32;
+            async fn init(&self) -> i32 { 0 }
+            async fn step(&mut self, state: i32, _: ()) -> Outcome<i32> { Outcome::Success(state + 1) }
+        }
+
+        let mut par = ConcurrentAsyncParallel::<(), i32>::new(
+            vec![Box::new(AlwaysSucceed), Box::new(AlwaysSucceed), Box::new(AlwaysFail)],
+            ParallelPolicy::RequireN(2),
+        );
+        let s = par.init().await;
+        let outcome = par.step(s, ()).await;
+        assert!(matches!(outcome, Outcome::Success(_)));
+    }
+
+    #[tokio::test]
+    async fn concurrent_parallel_all_children_dispatched_per_step() {
+        use xform::async_composite::ConcurrentAsyncParallel;
+        use xform::ParallelPolicy;
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let counter = Arc::new(AtomicUsize::new(0));
+
+        struct CountStep { counter: Arc<AtomicUsize> }
+        #[async_trait::async_trait]
+        impl AsyncNode<()> for CountStep {
+            type State = ();
+            async fn init(&self) -> () { () }
+            async fn step(&mut self, _: (), _: ()) -> Outcome<()> {
+                self.counter.fetch_add(1, Ordering::SeqCst);
+                Outcome::Success(())
+            }
+        }
+
+        let c1 = counter.clone();
+        let c2 = counter.clone();
+        let mut par = ConcurrentAsyncParallel::<(), ()>::new(
+            vec![
+                Box::new(CountStep { counter: c1 }),
+                Box::new(CountStep { counter: c2 }),
+            ],
+            ParallelPolicy::RequireAll,
+        );
+        let s = par.init().await;
+        par.step(s, ()).await;
+        assert_eq!(counter.load(Ordering::SeqCst), 2);
+    }
 }
 
 // ---- BatchDriver tests ----
