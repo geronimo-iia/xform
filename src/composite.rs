@@ -36,6 +36,13 @@ impl<Stim: Clone, S: Default> Node<Stim> for Sequence<Stim, S> {
                     self.current = 0;
                     return Outcome::Failure(s2);
                 }
+                Outcome::Interrupted(s2) => {
+                    self.current = 0;
+                    for child in &mut self.children {
+                        child.dyn_reset();
+                    }
+                    return Outcome::Interrupted(s2);
+                }
             }
         }
         self.current = 0;
@@ -46,6 +53,12 @@ impl<Stim: Clone, S: Default> Node<Stim> for Sequence<Stim, S> {
         self.current = 0;
         for child in &mut self.children {
             child.dyn_reset();
+        }
+    }
+
+    fn interrupt(&mut self) {
+        for child in &mut self.children {
+            child.dyn_interrupt();
         }
     }
 }
@@ -86,6 +99,13 @@ impl<Stim: Clone, S: Default> Node<Stim> for Selector<Stim, S> {
                     s = s2;
                     self.current += 1;
                 }
+                Outcome::Interrupted(s2) => {
+                    self.current = 0;
+                    for child in &mut self.children {
+                        child.dyn_reset();
+                    }
+                    return Outcome::Interrupted(s2);
+                }
             }
         }
         self.current = 0;
@@ -96,6 +116,12 @@ impl<Stim: Clone, S: Default> Node<Stim> for Selector<Stim, S> {
         self.current = 0;
         for child in &mut self.children {
             child.dyn_reset();
+        }
+    }
+
+    fn interrupt(&mut self) {
+        for child in &mut self.children {
+            child.dyn_interrupt();
         }
     }
 }
@@ -130,9 +156,17 @@ impl<Stim: Clone, S> Node<Stim> for Parallel<Stim, S> {
             .map(|(s, child)| child.dyn_step(s, input.clone()))
             .collect();
 
+        let interrupted = outcomes.iter().any(|o| o.is_interrupted());
         let successes = outcomes.iter().filter(|o| o.is_success()).count();
         let failures = outcomes.iter().filter(|o| o.is_failure()).count();
         let new_states: Vec<S> = outcomes.into_iter().map(|o| o.take_state()).collect();
+
+        if interrupted {
+            for child in &mut self.children {
+                child.dyn_reset();
+            }
+            return Outcome::Interrupted(new_states);
+        }
 
         match self.policy {
             ParallelPolicy::RequireAll => {
@@ -168,6 +202,12 @@ impl<Stim: Clone, S> Node<Stim> for Parallel<Stim, S> {
     fn reset(&mut self) {
         for child in &mut self.children {
             child.dyn_reset();
+        }
+    }
+
+    fn interrupt(&mut self) {
+        for child in &mut self.children {
+            child.dyn_interrupt();
         }
     }
 }

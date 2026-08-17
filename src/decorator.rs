@@ -29,6 +29,10 @@ impl<Stim, N: Node<Stim>> Node<Stim> for Inverter<N> {
     fn reset(&mut self) {
         self.0.reset();
     }
+
+    fn interrupt(&mut self) {
+        self.0.interrupt();
+    }
 }
 
 /// Re-runs inner node up to `max` times (None = infinite). Returns `Success` after N completions.
@@ -78,6 +82,10 @@ impl<Stim, N: Node<Stim>> Node<Stim> for Repeat<N> {
         self.count = 0;
         self.inner.reset();
     }
+
+    fn interrupt(&mut self) {
+        self.inner.interrupt();
+    }
 }
 
 /// Adapts a `Node`'s `State` type for use inside a composite expecting a different `State` type.
@@ -116,5 +124,9 @@ where
 
     fn reset(&mut self) {
         self.inner.reset();
+    }
+
+    fn interrupt(&mut self) {
+        self.inner.interrupt();
     }
 }
