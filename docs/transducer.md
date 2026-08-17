@@ -143,6 +143,7 @@ Formal generic composition (`compose(f, g): Transducer<A, B>`) requires expressi
 | `Take(n)` | terminating | first N elements |
 | `TakeWhile<F>` | terminating | elements while predicate holds |
 | `FlatMap<F>` | stateless 1:N | expand each element |
+| `ZipReducer<R1, R2>` | fan-out | fan one input to two reducers; result is `(R1::Result, R2::Result)` |
 
 ## Relationship to Iterators
 
@@ -203,6 +204,36 @@ let result = TokioChannelDriver::new(rx).run(xform).await;
 - **Backpressure**: `Step::Done` is the in-band signal (consumer saturated). For push sources, `BoundedChannelDriver` (feature `channel`) blocks the sender when the channel is full — no changes to transducer logic needed.
 - **No global state**: transducers are values; closures capture immutable context or owned state.
 - **Async leaf nodes**: transducers remain synchronous. Leaf nodes with async internals implement `AsyncNode<Stimulus>` (feature `async-nodes`); uses `async-trait` until RPITIT stabilizes for trait methods.
+
+## Fan-Out: ZipReducer
+
+`ZipReducer<R1, R2>` fans a single input stream to two independent reducers simultaneously and returns both results as a tuple:
+
+```rust
+pub struct ZipReducer<R1, R2> { pub r1: R1, pub r2: R2 }
+
+impl<A: Clone, R1: Reducer<A>, R2: Reducer<A>> Reducer<A> for ZipReducer<R1, R2> {
+    type Result = (R1::Result, R2::Result);
+    // each item cloned and fed to r1 and r2 independently
+    // either Done terminates both
+}
+```
+
+`A: Clone` is required — each item is fed to both reducers independently.
+
+```rust
+let (evens, odds): (Vec<i32>, Vec<i32>) = transduce(
+    ZipReducer {
+        r1: Filter(|x: &i32| x % 2 == 0).apply(Collect::new()),
+        r2: Filter(|x: &i32| x % 2 != 0).apply(Collect::new()),
+    },
+    1..=6,
+);
+assert_eq!(evens, vec![2, 4, 6]);
+assert_eq!(odds,  vec![1, 3, 5]);
+```
+
+**Why not `UnitResult::zip`?** A sync `Node` or `UnitResult` step holds owned state per arm. After divergent transforms both arms carry different state types — there is no shared `S` to zip at the `UnitResult` layer. `ZipReducer` is the correct solution: fan-out happens at the reducer layer before state diverges, so both sub-reducers manage their own state independently.
 
 ## Known Limitations
 
