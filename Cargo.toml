@@ -5,6 +5,8 @@ edition = "2024"
 rust-version = "1.85"
 license = "MIT OR Apache-2.0"
 description = "Composable transformation primitives: transducers, monadic composition, observable and behavior-tree unification"
+repository = "https://github.com/geronimo-iia/xform"
+documentation = "https://docs.rs/xform"
 keywords = ["transducer", "functional", "composition", "reactive", "behavior-tree"]
 categories = ["algorithms", "data-structures"]
 
@@ -21,3 +23,7 @@ futures-util = { version = "0.3", optional = true }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+
+[[example]]
+name = "06_async_nodes"
+required-features = ["async-nodes"]
