@@ -148,3 +148,56 @@ Both coexist; use `UnitResult` when composing heterogeneous stages, `ReactiveSte
 | `Yield` resume token | `Yield(S, YieldToken)` — `YieldToken` wraps `Arc<AtomicBool>`; `SchedulerHandle::resume()` signals it; `SimpleScheduler` drives the queue |
 | Multi-output variant | `FlatEmit(S, Vec<O>)` — separate variant, not `Emit(S, Vec<O>)`; `and_then` treats it as `Silent` (caller must reduce via `flat_map_emit` first) |
 | `zip` combinator | Not implementable on `UnitResult<S,O>` — both arms carry independent owned `S`, merging requires discarding one (monad law violation). Correct abstraction is `ZipReducer<R1,R2>` at the transducer layer: fans a single `A: Clone` input to two independent reducers, returns `(R1::Result, R2::Result)`. `S = ()` is the only case where a `UnitResult::zip` is sound. |
+
+## Scheduler: Cooperative Suspension
+
+`UnitResult::Yield(S, YieldToken)` suspends a step until an external event signals readiness.
+`SimpleScheduler<S, O>` is a minimal round-robin scheduler for managing suspended steps.
+
+### Types
+
+```rust
+// Create a linked (token, handle) pair
+let (token, handle) = YieldToken::new();
+
+// YieldToken: held by the step; checked by the scheduler each tick
+token.is_ready() -> bool
+
+// SchedulerHandle: held by the caller (timer, I/O, network)
+handle.resume()   // signals the paired token as ready
+```
+
+Cloning a `YieldToken` shares the readiness flag — both clones become ready on a single `handle.resume()` call.
+
+### SimpleScheduler
+
+```rust
+let mut sched: SimpleScheduler<MyState, MyOutput> = SimpleScheduler::new();
+
+// Enqueue a suspended step
+sched.enqueue(state, token, |s| -> UnitResult<MyState, MyOutput> { ... });
+
+// Drive one round: resumes all items whose token is ready
+let results: Vec<UnitResult<MyState, MyOutput>> = sched.tick();
+
+// Items that return Yield again are re-enqueued automatically.
+// Items that return anything else are removed and returned in `results`.
+```
+
+### Tick loop
+
+```rust
+while !sched.is_empty() {
+    let results = sched.tick();
+    for r in results {
+        // handle completed steps
+    }
+    // wait for next external event to call handle.resume()
+}
+```
+
+### Relationship to UnitResult monad
+
+`Yield` extends the monad with cooperative concurrency. `and_then` on a `Yield` variant
+propagates the suspension — the continuation is not called until `tick()` resumes it.
+`SimpleScheduler` is the runtime that drives that resumption loop.

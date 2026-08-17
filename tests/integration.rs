@@ -1107,3 +1107,66 @@ fn zip_reducer_stops_on_first_done() {
     assert_eq!(limited, vec![1, 2]);
     assert_eq!(all, vec![1, 2]);
 }
+
+#[cfg(test)]
+mod scheduler_tests {
+    use xform::{SimpleScheduler, UnitResult, YieldToken};
+
+    #[test]
+    fn yield_token_not_ready_before_resume() {
+        let (token, _handle) = YieldToken::new();
+        assert!(!token.is_ready());
+    }
+
+    #[test]
+    fn yield_token_ready_after_resume() {
+        let (token, handle) = YieldToken::new();
+        handle.resume();
+        assert!(token.is_ready());
+    }
+
+    #[test]
+    fn cloned_token_sees_resume() {
+        let (token, handle) = YieldToken::new();
+        let token2 = token.clone();
+        handle.resume();
+        assert!(token.is_ready());
+        assert!(token2.is_ready());
+    }
+
+    #[test]
+    fn scheduler_does_not_run_not_ready_item() {
+        let mut sched: SimpleScheduler<i32, i32> = SimpleScheduler::new();
+        let (token, _handle) = YieldToken::new();
+        sched.enqueue(42, token, |s| UnitResult::Silent(s));
+        let results = sched.tick();
+        assert!(results.is_empty());
+        assert!(!sched.is_empty());
+    }
+
+    #[test]
+    fn scheduler_runs_ready_item_to_completion() {
+        let mut sched: SimpleScheduler<i32, i32> = SimpleScheduler::new();
+        let (token, handle) = YieldToken::new();
+        handle.resume();
+        sched.enqueue(10, token, |s| UnitResult::Silent(s + 1));
+        let results = sched.tick();
+        assert_eq!(results.len(), 1);
+        assert!(sched.is_empty());
+        assert!(matches!(results[0], UnitResult::Silent(11)));
+    }
+
+    #[test]
+    fn scheduler_re_enqueues_yielding_item() {
+        let mut sched: SimpleScheduler<i32, i32> = SimpleScheduler::new();
+        let (token, handle) = YieldToken::new();
+        handle.resume();
+        sched.enqueue(0, token, |_s| {
+            let (new_token, _new_handle) = YieldToken::new();
+            UnitResult::Yield(1, new_token)
+        });
+        let results = sched.tick();
+        assert!(results.is_empty(), "item yielded again — not in results");
+        assert!(!sched.is_empty(), "yielded item re-enqueued");
+    }
+}
