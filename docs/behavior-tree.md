@@ -245,6 +245,31 @@ while let Some(event) = events.next() {
 // on_error triggers graceful recovery (see docs/observable.md)
 ```
 
+### Async-Driven (via `AsyncNode`)
+
+Leaf nodes that perform async I/O implement `AsyncNode<Stimulus>` (feature `async-nodes`):
+
+```rust
+#[async_trait::async_trait]
+pub trait AsyncNode<Stimulus: Send>: Send {
+    type State: Send;
+    async fn init(&self) -> Self::State;
+    async fn step(&mut self, state: Self::State, input: Stimulus) -> Outcome<Self::State>;
+    async fn reset(&mut self) {}
+    async fn interrupt(&mut self) {}
+}
+```
+
+`AsyncSequence`, `AsyncSelector`, and `AsyncParallel` compose `AsyncNode` children.
+Each composite implements `AsyncNode` itself — async trees are fully nestable.
+
+Children are awaited sequentially within each tick. True concurrent child dispatch
+(spawning independent tasks) is deferred to v0.5.
+
+`DynAsyncNode<Stimulus, S>` is the object-safe companion; the blanket impl covers all
+`N: AsyncNode<Stimulus> + Sync` automatically — same pattern as `DynNode` for sync composites.
+Requires `Sync` so that composites holding `&self` across await points remain `Send`.
+
 ## Composition Example
 
 ```rust
@@ -267,5 +292,5 @@ let pipeline: Sequence<Event, State> = Sequence::new(vec![
 | Re-evaluation vs stateful Running | Some BT engines re-evaluate the whole tree each frame; stateful Running requires resuming the right child |
 | Priority interruption | `Outcome::Interrupted(S)` variant + `Node::interrupt()` default method; driver calls `interrupt()` on root, then delivers the high-priority input; composites reset children and propagate upward |
 | Decorator nodes | `Inverter<N>`, `Repeat<N>`, `NodeMapState<N,S,ToInner,FromInner>` in `src/decorator.rs`; each wraps a `Node<Stim>` and delegates `step`/`interrupt` |
-| Async leaf nodes | `AsyncNode<Stimulus>` trait (feature `async-nodes`); only leaves are async; composites stay synchronous; async scheduler deferred to v0.3 |
+| Async leaf nodes | `AsyncNode<Stimulus>` trait (feature `async-nodes`); async composites (`AsyncSequence`, `AsyncSelector`, `AsyncParallel`) available; children awaited sequentially; true concurrent dispatch deferred to v0.5 |
 | Parallel state homogeneity | All children share the same `S` type; `NodeMapState` handles single-child adapters; deep heterogeneous nesting is a v0.3 target |
