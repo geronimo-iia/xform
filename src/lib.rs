@@ -14,13 +14,13 @@
 //! - `async-nodes` — `AsyncNode` trait + async composites (`AsyncSequence`, `AsyncSelector`,
 //!   `AsyncParallel`, `ConcurrentAsyncParallel`); uses `futures-util` for `join_all`
 
+#[cfg(feature = "async-nodes")]
+pub mod async_composite;
+#[cfg(feature = "async-nodes")]
+pub mod async_node;
 pub mod composite;
 pub mod decorator;
 pub mod driver;
-#[cfg(feature = "async-nodes")]
-pub mod async_node;
-#[cfg(feature = "async-nodes")]
-pub mod async_composite;
 pub mod node;
 pub mod reactive;
 pub mod reducer;
@@ -35,5 +35,5 @@ pub use decorator::{Inverter, NodeMapState, Repeat};
 pub use node::{DynNode, Node, Outcome, ParallelPolicy};
 pub use reducer::{Reducer, Step, transduce};
 pub use scheduler::{SchedulerHandle, SimpleScheduler, YieldToken};
-pub use transducer::{FlatMap, Filter, Map, Scan, Take, TakeWhile, Transducer, ZipReducer};
+pub use transducer::{Filter, FlatMap, Map, Scan, Take, TakeWhile, Transducer, ZipReducer};
 pub use unit_result::{UnitError, UnitResult};

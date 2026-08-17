@@ -13,20 +13,15 @@ pub trait Driver<A> {
 /// Extension trait adding cancellation support to any `Driver`.
 pub trait DriverExt<A>: Driver<A> {
     /// Run `reducer` over the source, stopping early if `token` is cancelled before the next step.
-    fn run_cancellable<R: Reducer<A>>(
-        &self,
-        reducer: R,
-        token: &CancellationToken,
-    ) -> R::Result;
+    fn run_cancellable<R: Reducer<A>>(&self, reducer: R, token: &CancellationToken) -> R::Result;
 }
 
 impl<A, D: Driver<A>> DriverExt<A> for D {
-    fn run_cancellable<R: Reducer<A>>(
-        &self,
-        reducer: R,
-        token: &CancellationToken,
-    ) -> R::Result {
-        self.run(cancellation::CancelReducer { inner: reducer, token })
+    fn run_cancellable<R: Reducer<A>>(&self, reducer: R, token: &CancellationToken) -> R::Result {
+        self.run(cancellation::CancelReducer {
+            inner: reducer,
+            token,
+        })
     }
 }
 

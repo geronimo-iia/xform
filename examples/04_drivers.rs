@@ -4,9 +4,15 @@ use xform::{Reducer, Step};
 struct Sum;
 impl Reducer<i32> for Sum {
     type Result = i32;
-    fn init(&self) -> i32 { 0 }
-    fn step(&mut self, acc: i32, x: i32) -> Step<i32> { Step::Continue(acc + x) }
-    fn complete(&mut self, acc: i32) -> i32 { acc }
+    fn init(&self) -> i32 {
+        0
+    }
+    fn step(&mut self, acc: i32, x: i32) -> Step<i32> {
+        Step::Continue(acc + x)
+    }
+    fn complete(&mut self, acc: i32) -> i32 {
+        acc
+    }
 }
 
 fn main() {

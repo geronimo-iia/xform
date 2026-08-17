@@ -1,7 +1,7 @@
 use xform::{
-    FlatMap, Filter, Inverter, Map, Node, NodeMapState, Outcome, Parallel, ParallelPolicy,
-    Reducer, Repeat, Scan, Selector, Sequence, Step, Take, TakeWhile, Transducer, UnitError,
-    UnitResult, YieldToken, transduce,
+    Filter, FlatMap, Inverter, Map, Node, NodeMapState, Outcome, Parallel, ParallelPolicy, Reducer,
+    Repeat, Scan, Selector, Sequence, Step, Take, TakeWhile, Transducer, UnitError, UnitResult,
+    YieldToken, transduce,
 };
 
 // ---- Vec sink ----
@@ -9,17 +9,23 @@ use xform::{
 struct VecSink<T>(std::marker::PhantomData<T>);
 
 impl<T> VecSink<T> {
-    fn new() -> Self { VecSink(std::marker::PhantomData) }
+    fn new() -> Self {
+        VecSink(std::marker::PhantomData)
+    }
 }
 
 impl<T> Reducer<T> for VecSink<T> {
     type Result = Vec<T>;
-    fn init(&self) -> Vec<T> { vec![] }
+    fn init(&self) -> Vec<T> {
+        vec![]
+    }
     fn step(&mut self, mut acc: Vec<T>, input: T) -> Step<Vec<T>> {
         acc.push(input);
         Step::Continue(acc)
     }
-    fn complete(&mut self, acc: Vec<T>) -> Vec<T> { acc }
+    fn complete(&mut self, acc: Vec<T>) -> Vec<T> {
+        acc
+    }
 }
 
 // ---- Transducer tests ----
@@ -32,14 +38,21 @@ fn map_doubles() {
 
 #[test]
 fn filter_evens() {
-    let result = transduce(Filter(|x: &i32| x % 2 == 0).apply(VecSink::new()), [1, 2, 3, 4, 5]);
+    let result = transduce(
+        Filter(|x: &i32| x % 2 == 0).apply(VecSink::new()),
+        [1, 2, 3, 4, 5],
+    );
     assert_eq!(result, vec![2, 4]);
 }
 
 #[test]
 fn scan_running_sum() {
     let result = transduce(
-        Scan { init: 0i32, f: |acc, x| acc + x }.apply(VecSink::new()),
+        Scan {
+            init: 0i32,
+            f: |acc, x| acc + x,
+        }
+        .apply(VecSink::new()),
         [1, 2, 3, 4],
     );
     assert_eq!(result, vec![1, 3, 6, 10]);
@@ -131,9 +144,7 @@ fn flat_emit_chains_via_flat_map_emit() {
 #[test]
 fn flat_emit_single_emit_treated_as_flat_emit() {
     let r: UnitResult<i32, i32> = UnitResult::Emit(0, 5);
-    let chained = r.flat_map_emit(|s, items| {
-        UnitResult::Emit(s, items.into_iter().sum())
-    });
+    let chained = r.flat_map_emit(|s, items| UnitResult::Emit(s, items.into_iter().sum()));
     assert_eq!(chained, UnitResult::Emit(0, 5));
 }
 
@@ -171,7 +182,9 @@ fn yield_token_resume_two_phase_step() {
     // Before resume: scheduler tick does nothing
     let mut sched: SimpleScheduler<i32, String> = SimpleScheduler::new();
     if let UnitResult::Yield(s, t) = r {
-        sched.enqueue(s, t, |state| UnitResult::Emit(state + 1, "done".to_string()));
+        sched.enqueue(s, t, |state| {
+            UnitResult::Emit(state + 1, "done".to_string())
+        });
     }
     let results = sched.tick();
     assert!(results.is_empty()); // not ready yet
@@ -196,14 +209,20 @@ fn yield_propagates_through_and_then() {
 struct AlwaysFail;
 impl Node<i32> for AlwaysFail {
     type State = i32;
-    fn init(&self) -> i32 { 0 }
-    fn step(&mut self, state: i32, _input: i32) -> Outcome<i32> { Outcome::Failure(state) }
+    fn init(&self) -> i32 {
+        0
+    }
+    fn step(&mut self, state: i32, _input: i32) -> Outcome<i32> {
+        Outcome::Failure(state)
+    }
 }
 
 struct AddToState(i32);
 impl Node<i32> for AddToState {
     type State = i32;
-    fn init(&self) -> i32 { 0 }
+    fn init(&self) -> i32 {
+        0
+    }
     fn step(&mut self, state: i32, _input: i32) -> Outcome<i32> {
         Outcome::Success(state + self.0)
     }
@@ -252,10 +271,8 @@ fn selector_fails_when_all_fail() {
 
 #[test]
 fn selector_tries_fallback() {
-    let mut sel: Selector<i32, i32> = Selector::new(vec![
-        Box::new(AlwaysFail),
-        Box::new(AddToState(5)),
-    ]);
+    let mut sel: Selector<i32, i32> =
+        Selector::new(vec![Box::new(AlwaysFail), Box::new(AddToState(5))]);
     assert_eq!(sel.step(0, 0), Outcome::Success(5));
 }
 
@@ -306,7 +323,11 @@ fn parallel_require_one_fails_when_all_fail() {
 #[test]
 fn parallel_require_n_succeeds_when_n_succeed() {
     let mut par: Parallel<i32, i32> = Parallel::new(
-        vec![Box::new(AddToState(1)), Box::new(AlwaysFail), Box::new(AddToState(3))],
+        vec![
+            Box::new(AddToState(1)),
+            Box::new(AlwaysFail),
+            Box::new(AddToState(3)),
+        ],
         ParallelPolicy::RequireN(2),
     );
     let state = par.init();
@@ -321,13 +342,19 @@ struct CollectReactive;
 
 impl ReactiveStep<i32, String> for CollectReactive {
     type State = Vec<i32>;
-    fn init(&self) -> Vec<i32> { vec![] }
+    fn init(&self) -> Vec<i32> {
+        vec![]
+    }
     fn step(&mut self, mut acc: Vec<i32>, input: i32) -> Reaction<Vec<i32>, String> {
         acc.push(input);
         Reaction::Continue(acc)
     }
-    fn complete(&mut self, acc: Vec<i32>) -> Vec<i32> { acc }
-    fn on_error(&mut self, acc: Vec<i32>, _err: String) -> Vec<i32> { acc }
+    fn complete(&mut self, acc: Vec<i32>) -> Vec<i32> {
+        acc
+    }
+    fn on_error(&mut self, acc: Vec<i32>, _err: String) -> Vec<i32> {
+        acc
+    }
 }
 
 #[test]
@@ -338,10 +365,7 @@ fn reactive_transduce_collects_ok_items() {
 
 #[test]
 fn reactive_transduce_stops_on_error() {
-    let result = reactive_transduce(
-        CollectReactive,
-        vec![Ok(1), Err("boom".to_string()), Ok(3)],
-    );
+    let result = reactive_transduce(CollectReactive, vec![Ok(1), Err("boom".to_string()), Ok(3)]);
     assert_eq!(result, vec![1]);
 }
 
@@ -399,22 +423,34 @@ async fn tokio_channel_driver_run() {
 struct AlwaysSucceedNode;
 impl Node<i32> for AlwaysSucceedNode {
     type State = ();
-    fn init(&self) -> () { () }
-    fn step(&mut self, s: (), _: i32) -> Outcome<()> { Outcome::Success(s) }
+    fn init(&self) -> () {
+        ()
+    }
+    fn step(&mut self, s: (), _: i32) -> Outcome<()> {
+        Outcome::Success(s)
+    }
 }
 
 struct AlwaysFailNode;
 impl Node<i32> for AlwaysFailNode {
     type State = ();
-    fn init(&self) -> () { () }
-    fn step(&mut self, s: (), _: i32) -> Outcome<()> { Outcome::Failure(s) }
+    fn init(&self) -> () {
+        ()
+    }
+    fn step(&mut self, s: (), _: i32) -> Outcome<()> {
+        Outcome::Failure(s)
+    }
 }
 
 struct ImmediateSuccessCounter;
 impl Node<i32> for ImmediateSuccessCounter {
     type State = u32;
-    fn init(&self) -> u32 { 0 }
-    fn step(&mut self, s: u32, _: i32) -> Outcome<u32> { Outcome::Success(s + 1) }
+    fn init(&self) -> u32 {
+        0
+    }
+    fn step(&mut self, s: u32, _: i32) -> Outcome<u32> {
+        Outcome::Success(s + 1)
+    }
 }
 
 #[test]
@@ -463,8 +499,8 @@ fn node_map_state_adapts_parallel_into_sequence() {
     // Adapt to State = () for use in Sequence<i32, ()>
     let mut adapted = NodeMapState::new(
         parallel,
-        |_s: ()| vec![(), ()],        // () -> Vec<()>
-        |_v: Vec<()>| (),             // Vec<()> -> ()
+        |_s: ()| vec![(), ()], // () -> Vec<()>
+        |_v: Vec<()>| (),      // Vec<()> -> ()
     );
     let out = adapted.step(adapted.init(), 5);
     assert!(out.is_success());
@@ -472,11 +508,15 @@ fn node_map_state_adapts_parallel_into_sequence() {
 
 // ---- Interruption tests ----
 
-struct InterruptOnSecondTick { ticked: bool }
+struct InterruptOnSecondTick {
+    ticked: bool,
+}
 
 impl Node<i32> for InterruptOnSecondTick {
     type State = ();
-    fn init(&self) -> () { () }
+    fn init(&self) -> () {
+        ()
+    }
     fn step(&mut self, s: (), _: i32) -> Outcome<()> {
         if self.ticked {
             Outcome::Interrupted(s)
@@ -543,7 +583,9 @@ fn bounded_driver_collects_all_items() {
 
     let (tx, driver) = BoundedChannelDriver::channel(2);
     let t = std::thread::spawn(move || {
-        for i in 0..4i32 { tx.send(i).unwrap(); }
+        for i in 0..4i32 {
+            tx.send(i).unwrap();
+        }
     });
     let result = driver.run(VecSink::new());
     t.join().unwrap();
@@ -564,14 +606,20 @@ fn cancellation_token_stops_iter_driver() {
     }
     impl Reducer<i32> for CancelAfter3 {
         type Result = Vec<i32>;
-        fn init(&self) -> Vec<i32> { vec![] }
+        fn init(&self) -> Vec<i32> {
+            vec![]
+        }
         fn step(&mut self, mut acc: Vec<i32>, x: i32) -> Step<Vec<i32>> {
             acc.push(x);
             self.count += 1;
-            if self.count == 3 { self.handle.cancel(); }
+            if self.count == 3 {
+                self.handle.cancel();
+            }
             Step::Continue(acc)
         }
-        fn complete(&mut self, acc: Vec<i32>) -> Vec<i32> { acc }
+        fn complete(&mut self, acc: Vec<i32>) -> Vec<i32> {
+            acc
+        }
     }
 
     let driver = IterDriver(vec![1, 2, 3, 4, 5, 6]);
@@ -598,9 +646,15 @@ fn cancellation_handle_cancel_before_run_stops_immediately() {
 struct SumReducer;
 impl Reducer<i32> for SumReducer {
     type Result = i32;
-    fn init(&self) -> i32 { 0 }
-    fn step(&mut self, acc: i32, x: i32) -> Step<i32> { Step::Continue(acc + x) }
-    fn complete(&mut self, acc: i32) -> i32 { acc }
+    fn init(&self) -> i32 {
+        0
+    }
+    fn step(&mut self, acc: i32, x: i32) -> Step<i32> {
+        Step::Continue(acc + x)
+    }
+    fn complete(&mut self, acc: i32) -> i32 {
+        acc
+    }
 }
 
 #[test]
@@ -623,15 +677,17 @@ fn multicast_driver_single_reducer() {
 
 #[cfg(feature = "async-nodes")]
 mod async_node_tests {
-    use xform::async_node::AsyncNode;
     use xform::Outcome;
+    use xform::async_node::AsyncNode;
 
     struct Counter;
 
     #[async_trait::async_trait]
     impl AsyncNode<u32> for Counter {
         type State = u32;
-        async fn init(&self) -> u32 { 0 }
+        async fn init(&self) -> u32 {
+            0
+        }
         async fn step(&mut self, state: u32, input: u32) -> Outcome<u32> {
             let next = state + input;
             if next >= 10 {
@@ -664,7 +720,9 @@ mod async_node_tests {
         #[async_trait::async_trait]
         impl AsyncNode<i32> for Doubler {
             type State = i32;
-            async fn init(&self) -> i32 { 0 }
+            async fn init(&self) -> i32 {
+                0
+            }
             async fn step(&mut self, state: i32, input: i32) -> Outcome<i32> {
                 Outcome::Success(state + input * 2)
             }
@@ -686,16 +744,16 @@ mod async_node_tests {
         #[async_trait::async_trait]
         impl AsyncNode<()> for AlwaysSucceed {
             type State = i32;
-            async fn init(&self) -> i32 { 0 }
+            async fn init(&self) -> i32 {
+                0
+            }
             async fn step(&mut self, state: i32, _: ()) -> Outcome<i32> {
                 Outcome::Success(state + 1)
             }
         }
 
-        let mut seq = AsyncSequence::<(), i32>::new(vec![
-            Box::new(AlwaysSucceed),
-            Box::new(AlwaysSucceed),
-        ]);
+        let mut seq =
+            AsyncSequence::<(), i32>::new(vec![Box::new(AlwaysSucceed), Box::new(AlwaysSucceed)]);
         let s = seq.init().await;
         let outcome = seq.step(s, ()).await;
         assert!(matches!(outcome, Outcome::Success(2)));
@@ -709,22 +767,28 @@ mod async_node_tests {
         #[async_trait::async_trait]
         impl AsyncNode<()> for AlwaysFail {
             type State = i32;
-            async fn init(&self) -> i32 { 0 }
-            async fn step(&mut self, state: i32, _: ()) -> Outcome<i32> { Outcome::Failure(state) }
+            async fn init(&self) -> i32 {
+                0
+            }
+            async fn step(&mut self, state: i32, _: ()) -> Outcome<i32> {
+                Outcome::Failure(state)
+            }
         }
 
         struct AlwaysSucceed;
         #[async_trait::async_trait]
         impl AsyncNode<()> for AlwaysSucceed {
             type State = i32;
-            async fn init(&self) -> i32 { 0 }
-            async fn step(&mut self, state: i32, _: ()) -> Outcome<i32> { Outcome::Success(state + 1) }
+            async fn init(&self) -> i32 {
+                0
+            }
+            async fn step(&mut self, state: i32, _: ()) -> Outcome<i32> {
+                Outcome::Success(state + 1)
+            }
         }
 
-        let mut seq = AsyncSequence::<(), i32>::new(vec![
-            Box::new(AlwaysFail),
-            Box::new(AlwaysSucceed),
-        ]);
+        let mut seq =
+            AsyncSequence::<(), i32>::new(vec![Box::new(AlwaysFail), Box::new(AlwaysSucceed)]);
         let s = seq.init().await;
         let outcome = seq.step(s, ()).await;
         assert!(matches!(outcome, Outcome::Failure(_)));
@@ -740,22 +804,28 @@ mod async_node_tests {
         #[async_trait::async_trait]
         impl AsyncNode<()> for AlwaysFail {
             type State = i32;
-            async fn init(&self) -> i32 { 0 }
-            async fn step(&mut self, state: i32, _: ()) -> Outcome<i32> { Outcome::Failure(state) }
+            async fn init(&self) -> i32 {
+                0
+            }
+            async fn step(&mut self, state: i32, _: ()) -> Outcome<i32> {
+                Outcome::Failure(state)
+            }
         }
 
         struct AlwaysSucceed;
         #[async_trait::async_trait]
         impl AsyncNode<()> for AlwaysSucceed {
             type State = i32;
-            async fn init(&self) -> i32 { 0 }
-            async fn step(&mut self, state: i32, _: ()) -> Outcome<i32> { Outcome::Success(state + 10) }
+            async fn init(&self) -> i32 {
+                0
+            }
+            async fn step(&mut self, state: i32, _: ()) -> Outcome<i32> {
+                Outcome::Success(state + 10)
+            }
         }
 
-        let mut sel = AsyncSelector::<(), i32>::new(vec![
-            Box::new(AlwaysFail),
-            Box::new(AlwaysSucceed),
-        ]);
+        let mut sel =
+            AsyncSelector::<(), i32>::new(vec![Box::new(AlwaysFail), Box::new(AlwaysSucceed)]);
         let s = sel.init().await;
         let outcome = sel.step(s, ()).await;
         assert!(matches!(outcome, Outcome::Success(10)));
@@ -769,14 +839,16 @@ mod async_node_tests {
         #[async_trait::async_trait]
         impl AsyncNode<()> for AlwaysFail {
             type State = i32;
-            async fn init(&self) -> i32 { 0 }
-            async fn step(&mut self, state: i32, _: ()) -> Outcome<i32> { Outcome::Failure(state) }
+            async fn init(&self) -> i32 {
+                0
+            }
+            async fn step(&mut self, state: i32, _: ()) -> Outcome<i32> {
+                Outcome::Failure(state)
+            }
         }
 
-        let mut sel = AsyncSelector::<(), i32>::new(vec![
-            Box::new(AlwaysFail),
-            Box::new(AlwaysFail),
-        ]);
+        let mut sel =
+            AsyncSelector::<(), i32>::new(vec![Box::new(AlwaysFail), Box::new(AlwaysFail)]);
         let s = sel.init().await;
         let outcome = sel.step(s, ()).await;
         assert!(matches!(outcome, Outcome::Failure(_)));
@@ -786,15 +858,19 @@ mod async_node_tests {
 
     #[tokio::test]
     async fn async_parallel_require_all_succeeds_when_all_succeed() {
-        use xform::async_composite::AsyncParallel;
         use xform::ParallelPolicy;
+        use xform::async_composite::AsyncParallel;
 
         struct AlwaysSucceed;
         #[async_trait::async_trait]
         impl AsyncNode<()> for AlwaysSucceed {
             type State = i32;
-            async fn init(&self) -> i32 { 0 }
-            async fn step(&mut self, state: i32, _: ()) -> Outcome<i32> { Outcome::Success(state + 1) }
+            async fn init(&self) -> i32 {
+                0
+            }
+            async fn step(&mut self, state: i32, _: ()) -> Outcome<i32> {
+                Outcome::Success(state + 1)
+            }
         }
 
         let mut par = AsyncParallel::<(), i32>::new(
@@ -811,23 +887,31 @@ mod async_node_tests {
 
     #[tokio::test]
     async fn async_parallel_require_all_fails_on_any_failure() {
-        use xform::async_composite::AsyncParallel;
         use xform::ParallelPolicy;
+        use xform::async_composite::AsyncParallel;
 
         struct AlwaysFail;
         #[async_trait::async_trait]
         impl AsyncNode<()> for AlwaysFail {
             type State = i32;
-            async fn init(&self) -> i32 { 0 }
-            async fn step(&mut self, state: i32, _: ()) -> Outcome<i32> { Outcome::Failure(state) }
+            async fn init(&self) -> i32 {
+                0
+            }
+            async fn step(&mut self, state: i32, _: ()) -> Outcome<i32> {
+                Outcome::Failure(state)
+            }
         }
 
         struct AlwaysSucceed;
         #[async_trait::async_trait]
         impl AsyncNode<()> for AlwaysSucceed {
             type State = i32;
-            async fn init(&self) -> i32 { 0 }
-            async fn step(&mut self, state: i32, _: ()) -> Outcome<i32> { Outcome::Success(state + 1) }
+            async fn init(&self) -> i32 {
+                0
+            }
+            async fn step(&mut self, state: i32, _: ()) -> Outcome<i32> {
+                Outcome::Success(state + 1)
+            }
         }
 
         let mut par = AsyncParallel::<(), i32>::new(
@@ -841,23 +925,31 @@ mod async_node_tests {
 
     #[tokio::test]
     async fn async_parallel_require_one_succeeds_on_first_success() {
-        use xform::async_composite::AsyncParallel;
         use xform::ParallelPolicy;
+        use xform::async_composite::AsyncParallel;
 
         struct AlwaysFail;
         #[async_trait::async_trait]
         impl AsyncNode<()> for AlwaysFail {
             type State = i32;
-            async fn init(&self) -> i32 { 0 }
-            async fn step(&mut self, state: i32, _: ()) -> Outcome<i32> { Outcome::Failure(state) }
+            async fn init(&self) -> i32 {
+                0
+            }
+            async fn step(&mut self, state: i32, _: ()) -> Outcome<i32> {
+                Outcome::Failure(state)
+            }
         }
 
         struct AlwaysSucceed;
         #[async_trait::async_trait]
         impl AsyncNode<()> for AlwaysSucceed {
             type State = i32;
-            async fn init(&self) -> i32 { 0 }
-            async fn step(&mut self, state: i32, _: ()) -> Outcome<i32> { Outcome::Success(state + 1) }
+            async fn init(&self) -> i32 {
+                0
+            }
+            async fn step(&mut self, state: i32, _: ()) -> Outcome<i32> {
+                Outcome::Success(state + 1)
+            }
         }
 
         let mut par = AsyncParallel::<(), i32>::new(
@@ -873,15 +965,19 @@ mod async_node_tests {
 
     #[tokio::test]
     async fn concurrent_parallel_require_all_succeeds_when_all_succeed() {
-        use xform::async_composite::ConcurrentAsyncParallel;
         use xform::ParallelPolicy;
+        use xform::async_composite::ConcurrentAsyncParallel;
 
         struct AlwaysSucceed;
         #[async_trait::async_trait]
         impl AsyncNode<()> for AlwaysSucceed {
             type State = i32;
-            async fn init(&self) -> i32 { 0 }
-            async fn step(&mut self, state: i32, _: ()) -> Outcome<i32> { Outcome::Success(state + 1) }
+            async fn init(&self) -> i32 {
+                0
+            }
+            async fn step(&mut self, state: i32, _: ()) -> Outcome<i32> {
+                Outcome::Success(state + 1)
+            }
         }
 
         let mut par = ConcurrentAsyncParallel::<(), i32>::new(
@@ -898,23 +994,31 @@ mod async_node_tests {
 
     #[tokio::test]
     async fn concurrent_parallel_require_all_fails_on_any_failure() {
-        use xform::async_composite::ConcurrentAsyncParallel;
         use xform::ParallelPolicy;
+        use xform::async_composite::ConcurrentAsyncParallel;
 
         struct AlwaysFail;
         #[async_trait::async_trait]
         impl AsyncNode<()> for AlwaysFail {
             type State = i32;
-            async fn init(&self) -> i32 { 0 }
-            async fn step(&mut self, state: i32, _: ()) -> Outcome<i32> { Outcome::Failure(state) }
+            async fn init(&self) -> i32 {
+                0
+            }
+            async fn step(&mut self, state: i32, _: ()) -> Outcome<i32> {
+                Outcome::Failure(state)
+            }
         }
 
         struct AlwaysSucceed;
         #[async_trait::async_trait]
         impl AsyncNode<()> for AlwaysSucceed {
             type State = i32;
-            async fn init(&self) -> i32 { 0 }
-            async fn step(&mut self, state: i32, _: ()) -> Outcome<i32> { Outcome::Success(state + 1) }
+            async fn init(&self) -> i32 {
+                0
+            }
+            async fn step(&mut self, state: i32, _: ()) -> Outcome<i32> {
+                Outcome::Success(state + 1)
+            }
         }
 
         let mut par = ConcurrentAsyncParallel::<(), i32>::new(
@@ -928,23 +1032,31 @@ mod async_node_tests {
 
     #[tokio::test]
     async fn concurrent_parallel_require_one_succeeds_on_first_success() {
-        use xform::async_composite::ConcurrentAsyncParallel;
         use xform::ParallelPolicy;
+        use xform::async_composite::ConcurrentAsyncParallel;
 
         struct AlwaysFail;
         #[async_trait::async_trait]
         impl AsyncNode<()> for AlwaysFail {
             type State = i32;
-            async fn init(&self) -> i32 { 0 }
-            async fn step(&mut self, state: i32, _: ()) -> Outcome<i32> { Outcome::Failure(state) }
+            async fn init(&self) -> i32 {
+                0
+            }
+            async fn step(&mut self, state: i32, _: ()) -> Outcome<i32> {
+                Outcome::Failure(state)
+            }
         }
 
         struct AlwaysSucceed;
         #[async_trait::async_trait]
         impl AsyncNode<()> for AlwaysSucceed {
             type State = i32;
-            async fn init(&self) -> i32 { 0 }
-            async fn step(&mut self, state: i32, _: ()) -> Outcome<i32> { Outcome::Success(state + 1) }
+            async fn init(&self) -> i32 {
+                0
+            }
+            async fn step(&mut self, state: i32, _: ()) -> Outcome<i32> {
+                Outcome::Success(state + 1)
+            }
         }
 
         let mut par = ConcurrentAsyncParallel::<(), i32>::new(
@@ -958,27 +1070,39 @@ mod async_node_tests {
 
     #[tokio::test]
     async fn concurrent_parallel_require_n_succeeds_when_enough_succeed() {
-        use xform::async_composite::ConcurrentAsyncParallel;
         use xform::ParallelPolicy;
+        use xform::async_composite::ConcurrentAsyncParallel;
 
         struct AlwaysFail;
         #[async_trait::async_trait]
         impl AsyncNode<()> for AlwaysFail {
             type State = i32;
-            async fn init(&self) -> i32 { 0 }
-            async fn step(&mut self, state: i32, _: ()) -> Outcome<i32> { Outcome::Failure(state) }
+            async fn init(&self) -> i32 {
+                0
+            }
+            async fn step(&mut self, state: i32, _: ()) -> Outcome<i32> {
+                Outcome::Failure(state)
+            }
         }
 
         struct AlwaysSucceed;
         #[async_trait::async_trait]
         impl AsyncNode<()> for AlwaysSucceed {
             type State = i32;
-            async fn init(&self) -> i32 { 0 }
-            async fn step(&mut self, state: i32, _: ()) -> Outcome<i32> { Outcome::Success(state + 1) }
+            async fn init(&self) -> i32 {
+                0
+            }
+            async fn step(&mut self, state: i32, _: ()) -> Outcome<i32> {
+                Outcome::Success(state + 1)
+            }
         }
 
         let mut par = ConcurrentAsyncParallel::<(), i32>::new(
-            vec![Box::new(AlwaysSucceed), Box::new(AlwaysSucceed), Box::new(AlwaysFail)],
+            vec![
+                Box::new(AlwaysSucceed),
+                Box::new(AlwaysSucceed),
+                Box::new(AlwaysFail),
+            ],
             ParallelPolicy::RequireN(2),
         );
         let s = par.init().await;
@@ -988,18 +1112,22 @@ mod async_node_tests {
 
     #[tokio::test]
     async fn concurrent_parallel_all_children_dispatched_per_step() {
-        use xform::async_composite::ConcurrentAsyncParallel;
-        use xform::ParallelPolicy;
         use std::sync::Arc;
         use std::sync::atomic::{AtomicUsize, Ordering};
+        use xform::ParallelPolicy;
+        use xform::async_composite::ConcurrentAsyncParallel;
 
         let counter = Arc::new(AtomicUsize::new(0));
 
-        struct CountStep { counter: Arc<AtomicUsize> }
+        struct CountStep {
+            counter: Arc<AtomicUsize>,
+        }
         #[async_trait::async_trait]
         impl AsyncNode<()> for CountStep {
             type State = ();
-            async fn init(&self) -> () { () }
+            async fn init(&self) -> () {
+                ()
+            }
             async fn step(&mut self, _: (), _: ()) -> Outcome<()> {
                 self.counter.fetch_add(1, Ordering::SeqCst);
                 Outcome::Success(())
@@ -1053,55 +1181,99 @@ fn batch_driver_step_done_stops_early() {
 
 #[test]
 fn zip_reducer_fans_to_two_independent_chains() {
-    use xform::{ZipReducer, reducer::{Reducer, Step, transduce}};
+    use xform::{
+        ZipReducer,
+        reducer::{Reducer, Step, transduce},
+    };
 
     struct SumR;
     impl Reducer<i32> for SumR {
         type Result = i32;
-        fn init(&self) -> i32 { 0 }
-        fn step(&mut self, acc: i32, x: i32) -> Step<i32> { Step::Continue(acc + x) }
-        fn complete(&mut self, acc: i32) -> i32 { acc }
+        fn init(&self) -> i32 {
+            0
+        }
+        fn step(&mut self, acc: i32, x: i32) -> Step<i32> {
+            Step::Continue(acc + x)
+        }
+        fn complete(&mut self, acc: i32) -> i32 {
+            acc
+        }
     }
 
     struct CountR;
     impl Reducer<i32> for CountR {
         type Result = usize;
-        fn init(&self) -> usize { 0 }
-        fn step(&mut self, acc: usize, _: i32) -> Step<usize> { Step::Continue(acc + 1) }
-        fn complete(&mut self, acc: usize) -> usize { acc }
+        fn init(&self) -> usize {
+            0
+        }
+        fn step(&mut self, acc: usize, _: i32) -> Step<usize> {
+            Step::Continue(acc + 1)
+        }
+        fn complete(&mut self, acc: usize) -> usize {
+            acc
+        }
     }
 
-    let (sum, count) = transduce(ZipReducer { r1: SumR, r2: CountR }, vec![1, 2, 3, 4]);
+    let (sum, count) = transduce(
+        ZipReducer {
+            r1: SumR,
+            r2: CountR,
+        },
+        vec![1, 2, 3, 4],
+    );
     assert_eq!(sum, 10);
     assert_eq!(count, 4);
 }
 
 #[test]
 fn zip_reducer_stops_on_first_done() {
-    use xform::{ZipReducer, reducer::{Reducer, Step, transduce}};
+    use xform::{
+        ZipReducer,
+        reducer::{Reducer, Step, transduce},
+    };
 
-    struct TakeTwo { seen: usize }
+    struct TakeTwo {
+        seen: usize,
+    }
     impl Reducer<i32> for TakeTwo {
         type Result = Vec<i32>;
-        fn init(&self) -> Vec<i32> { vec![] }
+        fn init(&self) -> Vec<i32> {
+            vec![]
+        }
         fn step(&mut self, mut acc: Vec<i32>, x: i32) -> Step<Vec<i32>> {
             acc.push(x);
             self.seen += 1;
-            if self.seen >= 2 { Step::Done(acc) } else { Step::Continue(acc) }
+            if self.seen >= 2 {
+                Step::Done(acc)
+            } else {
+                Step::Continue(acc)
+            }
         }
-        fn complete(&mut self, acc: Vec<i32>) -> Vec<i32> { acc }
+        fn complete(&mut self, acc: Vec<i32>) -> Vec<i32> {
+            acc
+        }
     }
 
     struct CollectR;
     impl Reducer<i32> for CollectR {
         type Result = Vec<i32>;
-        fn init(&self) -> Vec<i32> { vec![] }
-        fn step(&mut self, mut acc: Vec<i32>, x: i32) -> Step<Vec<i32>> { acc.push(x); Step::Continue(acc) }
-        fn complete(&mut self, acc: Vec<i32>) -> Vec<i32> { acc }
+        fn init(&self) -> Vec<i32> {
+            vec![]
+        }
+        fn step(&mut self, mut acc: Vec<i32>, x: i32) -> Step<Vec<i32>> {
+            acc.push(x);
+            Step::Continue(acc)
+        }
+        fn complete(&mut self, acc: Vec<i32>) -> Vec<i32> {
+            acc
+        }
     }
 
     let (limited, all) = transduce(
-        ZipReducer { r1: TakeTwo { seen: 0 }, r2: CollectR },
+        ZipReducer {
+            r1: TakeTwo { seen: 0 },
+            r2: CollectR,
+        },
         vec![1, 2, 3, 4, 5],
     );
     assert_eq!(limited, vec![1, 2]);

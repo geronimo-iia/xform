@@ -16,14 +16,19 @@ pub struct Sequence<Stim, S> {
 impl<Stim, S> Sequence<Stim, S> {
     /// Construct a `Sequence` from a list of children; ticked left-to-right each step.
     pub fn new(children: Vec<Box<dyn DynNode<Stim, S>>>) -> Self {
-        Sequence { children, current: 0 }
+        Sequence {
+            children,
+            current: 0,
+        }
     }
 }
 
 impl<Stim: Clone, S: Default> Node<Stim> for Sequence<Stim, S> {
     type State = S;
 
-    fn init(&self) -> S { S::default() }
+    fn init(&self) -> S {
+        S::default()
+    }
 
     fn step(&mut self, state: S, input: Stim) -> Outcome<S> {
         let mut s = state;
@@ -80,14 +85,19 @@ pub struct Selector<Stim, S> {
 impl<Stim, S> Selector<Stim, S> {
     /// Construct a `Selector` from a list of children; the first to succeed wins.
     pub fn new(children: Vec<Box<dyn DynNode<Stim, S>>>) -> Self {
-        Selector { children, current: 0 }
+        Selector {
+            children,
+            current: 0,
+        }
     }
 }
 
 impl<Stim: Clone, S: Default> Node<Stim> for Selector<Stim, S> {
     type State = S;
 
-    fn init(&self) -> S { S::default() }
+    fn init(&self) -> S {
+        S::default()
+    }
 
     fn step(&mut self, state: S, input: Stim) -> Outcome<S> {
         let mut s = state;

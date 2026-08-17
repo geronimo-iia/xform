@@ -10,9 +10,7 @@
 
 use async_trait::async_trait;
 use xform::{
-    async_node::AsyncNode,
-    AsyncSequence, ConcurrentAsyncParallel,
-    Outcome, ParallelPolicy,
+    AsyncSequence, ConcurrentAsyncParallel, Outcome, ParallelPolicy, async_node::AsyncNode,
 };
 
 // ---- Leaf nodes ----
@@ -26,7 +24,9 @@ struct Accumulator {
 impl AsyncNode<u32> for Accumulator {
     type State = u32;
 
-    async fn init(&self) -> u32 { 0 }
+    async fn init(&self) -> u32 {
+        0
+    }
 
     async fn step(&mut self, state: u32, input: u32) -> Outcome<u32> {
         let next = state + input;
@@ -45,10 +45,16 @@ struct Guard(u32);
 impl AsyncNode<u32> for Guard {
     type State = u32;
 
-    async fn init(&self) -> u32 { 0 }
+    async fn init(&self) -> u32 {
+        0
+    }
 
     async fn step(&mut self, state: u32, input: u32) -> Outcome<u32> {
-        if input > self.0 { Outcome::Success(state) } else { Outcome::Failure(state) }
+        if input > self.0 {
+            Outcome::Success(state)
+        } else {
+            Outcome::Failure(state)
+        }
     }
 }
 
@@ -61,7 +67,7 @@ async fn main() {
 
     let mut acc = Accumulator { threshold: 10 };
     let s0 = acc.init().await;
-    let s1 = acc.step(s0, 4).await;          // Running(4)
+    let s1 = acc.step(s0, 4).await; // Running(4)
     let s2 = acc.step(s1.take_state(), 4).await; // Running(8)
     let s3 = acc.step(s2.take_state(), 4).await; // Success(12)
 
@@ -80,12 +86,16 @@ async fn main() {
     ]);
 
     let s = seq.init().await;
-    let ok = seq.step(s, 10).await;  // guard passes (10 > 5), accumulator runs
+    let ok = seq.step(s, 10).await; // guard passes (10 > 5), accumulator runs
     assert!(!ok.is_failure(), "should not fail when guard passes");
-    println!("guard passed (input=10): running={} success={}", ok.is_running(), ok.is_success());
+    println!(
+        "guard passed (input=10): running={} success={}",
+        ok.is_running(),
+        ok.is_success()
+    );
 
     let s = seq.init().await;
-    let blocked = seq.step(s, 3).await;  // guard fails (3 ≤ 5)
+    let blocked = seq.step(s, 3).await; // guard fails (3 ≤ 5)
     assert!(blocked.is_failure());
     println!("guard blocked (input=3): failure={}", blocked.is_failure());
 
@@ -103,7 +113,7 @@ async fn main() {
     );
 
     let states = par.init().await;
-    println!("initial states: {:?}", states);  // [0, 0]
+    println!("initial states: {:?}", states); // [0, 0]
 
     // tick 1: input=6 → both at Running(6)
     let states = par.step(states, 6).await;
@@ -127,5 +137,8 @@ async fn main() {
     let states = par_one.init().await;
     let outcome = par_one.step(states, 6).await; // fast succeeds (6 ≥ 5), slow still running
     assert!(outcome.is_success());
-    println!("RequireOne: success when one child done={}", outcome.is_success());
+    println!(
+        "RequireOne: success when one child done={}",
+        outcome.is_success()
+    );
 }

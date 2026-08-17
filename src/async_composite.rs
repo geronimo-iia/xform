@@ -12,7 +12,10 @@ pub struct AsyncSequence<Stim: Send, S: Send> {
 impl<Stim: Send, S: Send> AsyncSequence<Stim, S> {
     /// Construct an `AsyncSequence` from a list of children.
     pub fn new(children: Vec<Box<dyn DynAsyncNode<Stim, S>>>) -> Self {
-        AsyncSequence { children, current: 0 }
+        AsyncSequence {
+            children,
+            current: 0,
+        }
     }
 }
 
@@ -31,7 +34,10 @@ where
     async fn step(&mut self, state: S, input: Stim) -> Outcome<S> {
         let mut s = state;
         while self.current < self.children.len() {
-            match self.children[self.current].dyn_async_step(s, input.clone()).await {
+            match self.children[self.current]
+                .dyn_async_step(s, input.clone())
+                .await
+            {
                 Outcome::Running(s2) => return Outcome::Running(s2),
                 Outcome::Success(s2) => {
                     s = s2;
@@ -77,7 +83,10 @@ pub struct AsyncSelector<Stim: Send, S: Send> {
 impl<Stim: Send, S: Send> AsyncSelector<Stim, S> {
     /// Construct an `AsyncSelector` from a list of children.
     pub fn new(children: Vec<Box<dyn DynAsyncNode<Stim, S>>>) -> Self {
-        AsyncSelector { children, current: 0 }
+        AsyncSelector {
+            children,
+            current: 0,
+        }
     }
 }
 
@@ -96,7 +105,10 @@ where
     async fn step(&mut self, state: S, input: Stim) -> Outcome<S> {
         let mut s = state;
         while self.current < self.children.len() {
-            match self.children[self.current].dyn_async_step(s, input.clone()).await {
+            match self.children[self.current]
+                .dyn_async_step(s, input.clone())
+                .await
+            {
                 Outcome::Running(s2) => return Outcome::Running(s2),
                 Outcome::Success(s2) => {
                     self.current = 0;
@@ -189,19 +201,31 @@ where
 
         match self.policy {
             ParallelPolicy::RequireAll => {
-                if failures > 0 { Outcome::Failure(new_states) }
-                else if successes == n { Outcome::Success(new_states) }
-                else { Outcome::Running(new_states) }
+                if failures > 0 {
+                    Outcome::Failure(new_states)
+                } else if successes == n {
+                    Outcome::Success(new_states)
+                } else {
+                    Outcome::Running(new_states)
+                }
             }
             ParallelPolicy::RequireOne => {
-                if successes > 0 { Outcome::Success(new_states) }
-                else if failures == n { Outcome::Failure(new_states) }
-                else { Outcome::Running(new_states) }
+                if successes > 0 {
+                    Outcome::Success(new_states)
+                } else if failures == n {
+                    Outcome::Failure(new_states)
+                } else {
+                    Outcome::Running(new_states)
+                }
             }
             ParallelPolicy::RequireN(k) => {
-                if successes >= k { Outcome::Success(new_states) }
-                else if failures > n - k { Outcome::Failure(new_states) }
-                else { Outcome::Running(new_states) }
+                if successes >= k {
+                    Outcome::Success(new_states)
+                } else if failures > n - k {
+                    Outcome::Failure(new_states)
+                } else {
+                    Outcome::Running(new_states)
+                }
             }
         }
     }
@@ -252,7 +276,9 @@ where
 
     async fn step(&mut self, states: Vec<S>, input: Stim) -> Outcome<Vec<S>> {
         let n = self.children.len();
-        let futures: Vec<_> = self.children.iter_mut()
+        let futures: Vec<_> = self
+            .children
+            .iter_mut()
             .zip(states.into_iter())
             .map(|(child, s)| child.dyn_async_step(s, input.clone()))
             .collect();
@@ -272,19 +298,31 @@ where
 
         match self.policy {
             ParallelPolicy::RequireAll => {
-                if failures > 0 { Outcome::Failure(new_states) }
-                else if successes == n { Outcome::Success(new_states) }
-                else { Outcome::Running(new_states) }
+                if failures > 0 {
+                    Outcome::Failure(new_states)
+                } else if successes == n {
+                    Outcome::Success(new_states)
+                } else {
+                    Outcome::Running(new_states)
+                }
             }
             ParallelPolicy::RequireOne => {
-                if successes > 0 { Outcome::Success(new_states) }
-                else if failures == n { Outcome::Failure(new_states) }
-                else { Outcome::Running(new_states) }
+                if successes > 0 {
+                    Outcome::Success(new_states)
+                } else if failures == n {
+                    Outcome::Failure(new_states)
+                } else {
+                    Outcome::Running(new_states)
+                }
             }
             ParallelPolicy::RequireN(k) => {
-                if successes >= k { Outcome::Success(new_states) }
-                else if failures > n - k { Outcome::Failure(new_states) }
-                else { Outcome::Running(new_states) }
+                if successes >= k {
+                    Outcome::Success(new_states)
+                } else if failures > n - k {
+                    Outcome::Failure(new_states)
+                } else {
+                    Outcome::Running(new_states)
+                }
             }
         }
     }

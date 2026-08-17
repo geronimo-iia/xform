@@ -4,7 +4,9 @@ struct Collector;
 
 impl ReactiveStep<i32, String> for Collector {
     type State = Vec<i32>;
-    fn init(&self) -> Vec<i32> { vec![] }
+    fn init(&self) -> Vec<i32> {
+        vec![]
+    }
     fn step(&mut self, mut acc: Vec<i32>, input: i32) -> Reaction<Vec<i32>, String> {
         acc.push(input);
         Reaction::Continue(acc)
@@ -22,12 +24,23 @@ impl ReactiveStep<i32, String> for Collector {
 struct TakeUntilNeg;
 impl ReactiveStep<i32, String> for TakeUntilNeg {
     type State = Vec<i32>;
-    fn init(&self) -> Vec<i32> { vec![] }
-    fn step(&mut self, mut acc: Vec<i32>, input: i32) -> Reaction<Vec<i32>, String> {
-        if input < 0 { Reaction::Done(acc) } else { acc.push(input); Reaction::Continue(acc) }
+    fn init(&self) -> Vec<i32> {
+        vec![]
     }
-    fn complete(&mut self, acc: Vec<i32>) -> Vec<i32> { acc }
-    fn on_error(&mut self, acc: Vec<i32>, _err: String) -> Vec<i32> { acc }
+    fn step(&mut self, mut acc: Vec<i32>, input: i32) -> Reaction<Vec<i32>, String> {
+        if input < 0 {
+            Reaction::Done(acc)
+        } else {
+            acc.push(input);
+            Reaction::Continue(acc)
+        }
+    }
+    fn complete(&mut self, acc: Vec<i32>) -> Vec<i32> {
+        acc
+    }
+    fn on_error(&mut self, acc: Vec<i32>, _err: String) -> Vec<i32> {
+        acc
+    }
 }
 
 fn main() {

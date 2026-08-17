@@ -50,7 +50,11 @@ pub struct Repeat<N> {
 impl<N> Repeat<N> {
     /// Wrap `inner`. Pass `None` for `max` to repeat indefinitely until `Failure`.
     pub fn new(inner: N, max: Option<usize>) -> Self {
-        Repeat { inner, max, count: 0 }
+        Repeat {
+            inner,
+            max,
+            count: 0,
+        }
     }
 }
 
@@ -107,7 +111,12 @@ pub struct NodeMapState<N, S, ToInner, FromInner> {
 impl<N, S, ToInner, FromInner> NodeMapState<N, S, ToInner, FromInner> {
     /// Wrap `inner` with `to_inner` (outer→inner state) and `from_inner` (inner→outer state).
     pub fn new(inner: N, to_inner: ToInner, from_inner: FromInner) -> Self {
-        NodeMapState { inner, to_inner, from_inner, _s: PhantomData }
+        NodeMapState {
+            inner,
+            to_inner,
+            from_inner,
+            _s: PhantomData,
+        }
     }
 }
 
@@ -125,7 +134,9 @@ where
 
     fn step(&mut self, state: S, input: Stim) -> Outcome<S> {
         let inner_state = (self.to_inner)(state);
-        self.inner.step(inner_state, input).map_state(|s| (self.from_inner)(s))
+        self.inner
+            .step(inner_state, input)
+            .map_state(|s| (self.from_inner)(s))
     }
 
     fn reset(&mut self) {

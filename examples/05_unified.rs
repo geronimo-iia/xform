@@ -5,35 +5,45 @@
 //! 2. Route each clean reading through a BT: threshold guard → alarm action.
 //! 3. Drive reactively over a Result stream; mid-stream error shows graceful recovery.
 
-use xform::{
-    transduce, Filter, Map, Node, Outcome, Reducer, Sequence, Step, Transducer,
-};
 use xform::reactive::{Reaction, ReactiveStep, reactive_transduce};
+use xform::{Filter, Map, Node, Outcome, Reducer, Sequence, Step, Transducer, transduce};
 
 struct Collect;
 impl Reducer<i32> for Collect {
     type Result = Vec<i32>;
-    fn init(&self) -> Vec<i32> { vec![] }
+    fn init(&self) -> Vec<i32> {
+        vec![]
+    }
     fn step(&mut self, mut acc: Vec<i32>, x: i32) -> Step<Vec<i32>> {
         acc.push(x);
         Step::Continue(acc)
     }
-    fn complete(&mut self, acc: Vec<i32>) -> Vec<i32> { acc }
+    fn complete(&mut self, acc: Vec<i32>) -> Vec<i32> {
+        acc
+    }
 }
 
 struct AboveAlarm(i32);
 impl Node<i32> for AboveAlarm {
     type State = Vec<String>;
-    fn init(&self) -> Vec<String> { vec![] }
+    fn init(&self) -> Vec<String> {
+        vec![]
+    }
     fn step(&mut self, state: Vec<String>, input: i32) -> Outcome<Vec<String>> {
-        if input > self.0 { Outcome::Success(state) } else { Outcome::Failure(state) }
+        if input > self.0 {
+            Outcome::Success(state)
+        } else {
+            Outcome::Failure(state)
+        }
     }
 }
 
 struct RaiseAlarm;
 impl Node<i32> for RaiseAlarm {
     type State = Vec<String>;
-    fn init(&self) -> Vec<String> { vec![] }
+    fn init(&self) -> Vec<String> {
+        vec![]
+    }
     fn step(&mut self, mut log: Vec<String>, input: i32) -> Outcome<Vec<String>> {
         log.push(format!("ALARM at {input}"));
         Outcome::Success(log)
@@ -44,7 +54,9 @@ struct Pipeline;
 
 impl ReactiveStep<i32, String> for Pipeline {
     type State = Vec<String>;
-    fn init(&self) -> Vec<String> { vec![] }
+    fn init(&self) -> Vec<String> {
+        vec![]
+    }
 
     fn step(&mut self, mut log: Vec<String>, raw: i32) -> Reaction<Vec<String>, String> {
         // Transducer layer: map(×10) first, then filter out spikes.
@@ -55,10 +67,8 @@ impl ReactiveStep<i32, String> for Pipeline {
         );
 
         // BT layer: alarm decision per clean reading.
-        let mut tree: Sequence<i32, Vec<String>> = Sequence::new(vec![
-            Box::new(AboveAlarm(300)),
-            Box::new(RaiseAlarm),
-        ]);
+        let mut tree: Sequence<i32, Vec<String>> =
+            Sequence::new(vec![Box::new(AboveAlarm(300)), Box::new(RaiseAlarm)]);
         for v in clean {
             match tree.step(log.clone(), v) {
                 Outcome::Success(new_log) => log = new_log,
@@ -68,7 +78,9 @@ impl ReactiveStep<i32, String> for Pipeline {
         Reaction::Continue(log)
     }
 
-    fn complete(&mut self, log: Vec<String>) -> Vec<String> { log }
+    fn complete(&mut self, log: Vec<String>) -> Vec<String> {
+        log
+    }
 
     fn on_error(&mut self, mut log: Vec<String>, err: String) -> Vec<String> {
         log.push(format!("sensor error: {err}"));

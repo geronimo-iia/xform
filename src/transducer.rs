@@ -41,11 +41,15 @@ where
     R: Reducer<A>,
 {
     type Result = R::Result;
-    fn init(&self) -> R::Result { self.inner.init() }
+    fn init(&self) -> R::Result {
+        self.inner.init()
+    }
     fn step(&mut self, acc: R::Result, input: B) -> Step<R::Result> {
         self.inner.step(acc, (self.f)(input))
     }
-    fn complete(&mut self, acc: R::Result) -> R::Result { self.inner.complete(acc) }
+    fn complete(&mut self, acc: R::Result) -> R::Result {
+        self.inner.complete(acc)
+    }
 }
 
 impl<A, B, F: Fn(B) -> A> Transducer<A, B> for Map<F> {
@@ -74,17 +78,28 @@ where
     R: Reducer<A>,
 {
     type Result = R::Result;
-    fn init(&self) -> R::Result { self.inner.init() }
-    fn step(&mut self, acc: R::Result, input: A) -> Step<R::Result> {
-        if (self.pred)(&input) { self.inner.step(acc, input) } else { Step::Continue(acc) }
+    fn init(&self) -> R::Result {
+        self.inner.init()
     }
-    fn complete(&mut self, acc: R::Result) -> R::Result { self.inner.complete(acc) }
+    fn step(&mut self, acc: R::Result, input: A) -> Step<R::Result> {
+        if (self.pred)(&input) {
+            self.inner.step(acc, input)
+        } else {
+            Step::Continue(acc)
+        }
+    }
+    fn complete(&mut self, acc: R::Result) -> R::Result {
+        self.inner.complete(acc)
+    }
 }
 
 impl<A, F: Fn(&A) -> bool> Transducer<A, A> for Filter<F> {
     type Reducer<R: Reducer<A>> = FilterReducer<F, R>;
     fn apply<R: Reducer<A>>(self, inner: R) -> Self::Reducer<R> {
-        FilterReducer { pred: self.0, inner }
+        FilterReducer {
+            pred: self.0,
+            inner,
+        }
     }
 }
 
@@ -112,12 +127,16 @@ where
     R: Reducer<S>,
 {
     type Result = R::Result;
-    fn init(&self) -> R::Result { self.inner.init() }
+    fn init(&self) -> R::Result {
+        self.inner.init()
+    }
     fn step(&mut self, acc: R::Result, input: A) -> Step<R::Result> {
         self.state = (self.f)(self.state.clone(), input);
         self.inner.step(acc, self.state.clone())
     }
-    fn complete(&mut self, acc: R::Result) -> R::Result { self.inner.complete(acc) }
+    fn complete(&mut self, acc: R::Result) -> R::Result {
+        self.inner.complete(acc)
+    }
 }
 
 impl<A, S, F> Transducer<S, A> for Scan<S, F>
@@ -127,7 +146,11 @@ where
 {
     type Reducer<R: Reducer<S>> = ScanReducer<S, F, R>;
     fn apply<R: Reducer<S>>(self, inner: R) -> Self::Reducer<R> {
-        ScanReducer { state: self.init, f: self.f, inner }
+        ScanReducer {
+            state: self.init,
+            f: self.f,
+            inner,
+        }
     }
 }
 
@@ -145,22 +168,34 @@ pub struct TakeReducer<R> {
 
 impl<A, R: Reducer<A>> Reducer<A> for TakeReducer<R> {
     type Result = R::Result;
-    fn init(&self) -> R::Result { self.inner.init() }
+    fn init(&self) -> R::Result {
+        self.inner.init()
+    }
     fn step(&mut self, acc: R::Result, input: A) -> Step<R::Result> {
         if self.count >= self.limit {
             return Step::Done(acc);
         }
         self.count += 1;
         let result = self.inner.step(acc, input);
-        if self.count >= self.limit { Step::Done(result.into_inner()) } else { result }
+        if self.count >= self.limit {
+            Step::Done(result.into_inner())
+        } else {
+            result
+        }
     }
-    fn complete(&mut self, acc: R::Result) -> R::Result { self.inner.complete(acc) }
+    fn complete(&mut self, acc: R::Result) -> R::Result {
+        self.inner.complete(acc)
+    }
 }
 
 impl<A> Transducer<A, A> for Take {
     type Reducer<R: Reducer<A>> = TakeReducer<R>;
     fn apply<R: Reducer<A>>(self, inner: R) -> Self::Reducer<R> {
-        TakeReducer { limit: self.0, count: 0, inner }
+        TakeReducer {
+            limit: self.0,
+            count: 0,
+            inner,
+        }
     }
 }
 
@@ -178,7 +213,9 @@ pub struct TakeWhileReducer<F, R> {
 
 impl<A, F: Fn(&A) -> bool, R: Reducer<A>> Reducer<A> for TakeWhileReducer<F, R> {
     type Result = R::Result;
-    fn init(&self) -> R::Result { self.inner.init() }
+    fn init(&self) -> R::Result {
+        self.inner.init()
+    }
     fn step(&mut self, acc: R::Result, input: A) -> Step<R::Result> {
         if self.done || !(self.pred)(&input) {
             self.done = true;
@@ -187,13 +224,19 @@ impl<A, F: Fn(&A) -> bool, R: Reducer<A>> Reducer<A> for TakeWhileReducer<F, R> 
             self.inner.step(acc, input)
         }
     }
-    fn complete(&mut self, acc: R::Result) -> R::Result { self.inner.complete(acc) }
+    fn complete(&mut self, acc: R::Result) -> R::Result {
+        self.inner.complete(acc)
+    }
 }
 
 impl<A, F: Fn(&A) -> bool> Transducer<A, A> for TakeWhile<F> {
     type Reducer<R: Reducer<A>> = TakeWhileReducer<F, R>;
     fn apply<R: Reducer<A>>(self, inner: R) -> Self::Reducer<R> {
-        TakeWhileReducer { pred: self.0, inner, done: false }
+        TakeWhileReducer {
+            pred: self.0,
+            inner,
+            done: false,
+        }
     }
 }
 
@@ -215,7 +258,9 @@ where
     R: Reducer<A>,
 {
     type Result = R::Result;
-    fn init(&self) -> R::Result { self.inner.init() }
+    fn init(&self) -> R::Result {
+        self.inner.init()
+    }
     fn step(&mut self, acc: R::Result, input: B) -> Step<R::Result> {
         let mut current = acc;
         for item in (self.f)(input) {
@@ -226,7 +271,9 @@ where
         }
         Step::Continue(current)
     }
-    fn complete(&mut self, acc: R::Result) -> R::Result { self.inner.complete(acc) }
+    fn complete(&mut self, acc: R::Result) -> R::Result {
+        self.inner.complete(acc)
+    }
 }
 
 impl<A, B, I, F> Transducer<A, B> for FlatMap<F>
@@ -260,7 +307,11 @@ impl<A: Clone, R1: Reducer<A>, R2: Reducer<A>> Reducer<A> for ZipReducer<R1, R2>
         (self.r1.init(), self.r2.init())
     }
 
-    fn step(&mut self, (a1, a2): (R1::Result, R2::Result), item: A) -> Step<(R1::Result, R2::Result)> {
+    fn step(
+        &mut self,
+        (a1, a2): (R1::Result, R2::Result),
+        item: A,
+    ) -> Step<(R1::Result, R2::Result)> {
         let s1 = self.r1.step(a1, item.clone());
         let s2 = self.r2.step(a2, item);
         match (s1, s2) {

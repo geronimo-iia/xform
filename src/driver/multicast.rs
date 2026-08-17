@@ -12,7 +12,9 @@ pub struct MulticastDriver<A> {
 impl<A: Clone> MulticastDriver<A> {
     /// Collect `source` for fan-out driving. Each item is cloned once per reducer.
     pub fn new(source: impl IntoIterator<Item = A>) -> Self {
-        MulticastDriver { source: source.into_iter().collect() }
+        MulticastDriver {
+            source: source.into_iter().collect(),
+        }
     }
 
     /// Run `count` independent copies of `reducer` over the same source.

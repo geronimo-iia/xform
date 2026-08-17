@@ -10,7 +10,9 @@ pub struct UnitError {
 impl UnitError {
     /// Construct a `UnitError` from any string-like value.
     pub fn new(msg: impl Into<String>) -> Self {
-        UnitError { message: msg.into() }
+        UnitError {
+            message: msg.into(),
+        }
     }
 }
 
@@ -94,7 +96,9 @@ impl<S, O> UnitResult<S, O> {
             UnitResult::Done(s, o) => UnitResult::Done(s, o.map(f)),
             UnitResult::Fail(s, e) => UnitResult::Fail(s, e),
             UnitResult::Yield(s, t) => UnitResult::Yield(s, t),
-            UnitResult::FlatEmit(s, items) => UnitResult::FlatEmit(s, items.into_iter().map(f).collect()),
+            UnitResult::FlatEmit(s, items) => {
+                UnitResult::FlatEmit(s, items.into_iter().map(f).collect())
+            }
         }
     }
 
@@ -114,10 +118,7 @@ impl<S, O> UnitResult<S, O> {
 
     /// Chain: if this step emitted, feed state + output to `f`.
     /// Propagates Silent/Done/Fail/Yield/FlatEmit unchanged.
-    pub fn and_then<O2>(
-        self,
-        f: impl FnOnce(S, O) -> UnitResult<S, O2>,
-    ) -> UnitResult<S, O2> {
+    pub fn and_then<O2>(self, f: impl FnOnce(S, O) -> UnitResult<S, O2>) -> UnitResult<S, O2> {
         match self {
             UnitResult::Emit(s, o) => f(s, o),
             UnitResult::Silent(s) => UnitResult::Silent(s),
@@ -132,10 +133,7 @@ impl<S, O> UnitResult<S, O> {
     // --- MonadError ---
 
     /// Recover from failure (BT Selector semantics: try fallback on Failure).
-    pub fn or_else(
-        self,
-        f: impl FnOnce(S, UnitError) -> UnitResult<S, O>,
-    ) -> UnitResult<S, O> {
+    pub fn or_else(self, f: impl FnOnce(S, UnitError) -> UnitResult<S, O>) -> UnitResult<S, O> {
         match self {
             UnitResult::Fail(s, e) => f(s, e),
             other => other,

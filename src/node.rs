@@ -25,13 +25,21 @@ impl<S> Outcome<S> {
     }
 
     /// Returns `true` if the outcome is `Running`.
-    pub fn is_running(&self) -> bool { matches!(self, Outcome::Running(_)) }
+    pub fn is_running(&self) -> bool {
+        matches!(self, Outcome::Running(_))
+    }
     /// Returns `true` if the outcome is `Success`.
-    pub fn is_success(&self) -> bool { matches!(self, Outcome::Success(_)) }
+    pub fn is_success(&self) -> bool {
+        matches!(self, Outcome::Success(_))
+    }
     /// Returns `true` if the outcome is `Failure`.
-    pub fn is_failure(&self) -> bool { matches!(self, Outcome::Failure(_)) }
+    pub fn is_failure(&self) -> bool {
+        matches!(self, Outcome::Failure(_))
+    }
     /// Returns `true` if the outcome is `Interrupted`.
-    pub fn is_interrupted(&self) -> bool { matches!(self, Outcome::Interrupted(_)) }
+    pub fn is_interrupted(&self) -> bool {
+        matches!(self, Outcome::Interrupted(_))
+    }
 
     /// Consume the outcome and return the inner state, regardless of variant.
     pub fn take_state(self) -> S {
@@ -84,12 +92,18 @@ impl<N, Stimulus> DynNode<Stimulus, N::State> for N
 where
     N: Node<Stimulus>,
 {
-    fn dyn_init(&self) -> N::State { self.init() }
+    fn dyn_init(&self) -> N::State {
+        self.init()
+    }
     fn dyn_step(&mut self, state: N::State, input: Stimulus) -> Outcome<N::State> {
         self.step(state, input)
     }
-    fn dyn_reset(&mut self) { self.reset() }
-    fn dyn_interrupt(&mut self) { self.interrupt() }
+    fn dyn_reset(&mut self) {
+        self.reset()
+    }
+    fn dyn_interrupt(&mut self) {
+        self.interrupt()
+    }
 }
 
 /// Policy for Parallel composite nodes.

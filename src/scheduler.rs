@@ -45,7 +45,9 @@ pub struct SimpleScheduler<S, O> {
 impl<S, O> SimpleScheduler<S, O> {
     /// Create an empty scheduler.
     pub fn new() -> Self {
-        SimpleScheduler { queue: std::collections::VecDeque::new() }
+        SimpleScheduler {
+            queue: std::collections::VecDeque::new(),
+        }
     }
 
     /// Enqueue a suspended step. `cont` is the continuation called when `token` becomes ready.

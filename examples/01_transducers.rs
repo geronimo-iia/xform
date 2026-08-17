@@ -1,25 +1,41 @@
-use xform::{transduce, FlatMap, Filter, Map, Reducer, Scan, Step, Take, TakeWhile, Transducer};
+use xform::{Filter, FlatMap, Map, Reducer, Scan, Step, Take, TakeWhile, Transducer, transduce};
 
 struct Collect<T>(std::marker::PhantomData<T>);
 impl<T> Collect<T> {
-    fn new() -> Self { Collect(std::marker::PhantomData) }
+    fn new() -> Self {
+        Collect(std::marker::PhantomData)
+    }
 }
 impl<T> Reducer<T> for Collect<T> {
     type Result = Vec<T>;
-    fn init(&self) -> Vec<T> { vec![] }
-    fn step(&mut self, mut acc: Vec<T>, x: T) -> Step<Vec<T>> { acc.push(x); Step::Continue(acc) }
-    fn complete(&mut self, acc: Vec<T>) -> Vec<T> { acc }
+    fn init(&self) -> Vec<T> {
+        vec![]
+    }
+    fn step(&mut self, mut acc: Vec<T>, x: T) -> Step<Vec<T>> {
+        acc.push(x);
+        Step::Continue(acc)
+    }
+    fn complete(&mut self, acc: Vec<T>) -> Vec<T> {
+        acc
+    }
 }
 
 fn main() {
     let doubled = transduce(Map(|x: i32| x * 2).apply(Collect::new()), [1, 2, 3, 4, 5]);
     println!("map(double):          {:?}", doubled);
 
-    let evens = transduce(Filter(|x: &i32| x % 2 == 0).apply(Collect::new()), [1, 2, 3, 4, 5]);
+    let evens = transduce(
+        Filter(|x: &i32| x % 2 == 0).apply(Collect::new()),
+        [1, 2, 3, 4, 5],
+    );
     println!("filter(even):         {:?}", evens);
 
     let sums = transduce(
-        Scan { init: 0i32, f: |acc, x| acc + x }.apply(Collect::new()),
+        Scan {
+            init: 0i32,
+            f: |acc, x| acc + x,
+        }
+        .apply(Collect::new()),
         [1, 2, 3, 4],
     );
     println!("scan(sum):            {:?}", sums);
