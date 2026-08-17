@@ -1,6 +1,7 @@
 use xform::{
-    FlatMap, Filter, Map, Node, Outcome, Parallel, ParallelPolicy, Reducer, Scan, Selector,
-    Sequence, Step, Take, TakeWhile, Transducer, UnitError, UnitResult, transduce,
+    FlatMap, Filter, Inverter, Map, Node, NodeMapState, Outcome, Parallel, ParallelPolicy,
+    Reducer, Repeat, Scan, Selector, Sequence, Step, Take, TakeWhile, Transducer, UnitError,
+    UnitResult, transduce,
 };
 
 // ---- Vec sink ----
@@ -316,4 +317,80 @@ async fn tokio_channel_driver_run() {
     let driver = TokioChannelDriver::new(rx);
     let result = driver.run(VecSink::new()).await;
     assert_eq!(result, vec![1, 2, 3]);
+}
+
+// ---- Decorator tests ----
+
+struct AlwaysSucceedNode;
+impl Node<i32> for AlwaysSucceedNode {
+    type State = ();
+    fn init(&self) -> () { () }
+    fn step(&mut self, s: (), _: i32) -> Outcome<()> { Outcome::Success(s) }
+}
+
+struct AlwaysFailNode;
+impl Node<i32> for AlwaysFailNode {
+    type State = ();
+    fn init(&self) -> () { () }
+    fn step(&mut self, s: (), _: i32) -> Outcome<()> { Outcome::Failure(s) }
+}
+
+struct ImmediateSuccessCounter;
+impl Node<i32> for ImmediateSuccessCounter {
+    type State = u32;
+    fn init(&self) -> u32 { 0 }
+    fn step(&mut self, s: u32, _: i32) -> Outcome<u32> { Outcome::Success(s + 1) }
+}
+
+#[test]
+fn inverter_flips_success_to_failure() {
+    let mut inv = Inverter::new(AlwaysSucceedNode);
+    assert!(inv.step(inv.init(), 0).is_failure());
+}
+
+#[test]
+fn inverter_flips_failure_to_success() {
+    let mut inv = Inverter::new(AlwaysFailNode);
+    assert!(inv.step(inv.init(), 0).is_success());
+}
+
+#[test]
+fn repeat_running_until_max_then_success() {
+    let mut rep = Repeat::new(ImmediateSuccessCounter, Some(3));
+    let s0 = rep.init();
+    let s1 = rep.step(s0, 0);
+    assert!(s1.is_running(), "tick 1 should be Running");
+    let s2 = rep.step(s1.take_state(), 0);
+    assert!(s2.is_running(), "tick 2 should be Running");
+    let s3 = rep.step(s2.take_state(), 0);
+    assert!(s3.is_success(), "tick 3 should be Success");
+}
+
+#[test]
+fn repeat_infinite_never_succeeds() {
+    let mut rep = Repeat::new(ImmediateSuccessCounter, None);
+    for _ in 0..10 {
+        let s = rep.step(rep.init(), 0);
+        assert!(s.is_running());
+    }
+}
+
+#[test]
+fn node_map_state_adapts_parallel_into_sequence() {
+    let parallel = Parallel::new(
+        vec![
+            Box::new(AlwaysSucceedNode) as Box<dyn xform::DynNode<i32, ()>>,
+            Box::new(AlwaysSucceedNode),
+        ],
+        ParallelPolicy::RequireAll,
+    );
+    // Parallel<i32, ()>::State = Vec<()>
+    // Adapt to State = () for use in Sequence<i32, ()>
+    let mut adapted = NodeMapState::new(
+        parallel,
+        |_s: ()| vec![(), ()],        // () -> Vec<()>
+        |_v: Vec<()>| (),             // Vec<()> -> ()
+    );
+    let out = adapted.step(adapted.init(), 5);
+    assert!(out.is_success());
 }

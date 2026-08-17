@@ -7,6 +7,7 @@
 //! - **Behavior tree unification** — BT tick protocol as transducer step; composite nodes as meta-transducers
 
 pub mod composite;
+pub mod decorator;
 pub mod driver;
 pub mod node;
 pub mod reactive;
@@ -15,6 +16,7 @@ pub mod transducer;
 pub mod unit_result;
 
 pub use composite::{Parallel, Selector, Sequence};
+pub use decorator::{Inverter, NodeMapState, Repeat};
 pub use node::{DynNode, Node, Outcome, ParallelPolicy};
 pub use reducer::{Reducer, Step, transduce};
 pub use transducer::{FlatMap, Filter, Map, Scan, Take, TakeWhile, Transducer};
