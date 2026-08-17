@@ -1,0 +1,20 @@
+[package]
+name = "xform"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "MIT OR Apache-2.0"
+description = "Composable transformation primitives: transducers, monadic composition, observable and behavior-tree unification"
+keywords = ["transducer", "functional", "composition", "reactive", "behavior-tree"]
+categories = ["algorithms", "data-structures"]
+
+[features]
+default = []
+channel = []
+async = ["dep:tokio"]
+
+[dependencies]
+tokio = { version = "1", features = ["sync", "rt"], optional = true }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
