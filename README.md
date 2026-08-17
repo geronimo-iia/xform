@@ -1,5 +1,11 @@
 # xform
 
+[![CI](https://github.com/geronimo-iia/xform/actions/workflows/ci.yml/badge.svg)](https://github.com/geronimo-iia/xform/actions/workflows/ci.yml)
+[![docs.rs](https://docs.rs/xform/badge.svg)](https://docs.rs/xform)
+[![Crates.io](https://img.shields.io/crates/v/xform.svg)](https://crates.io/crates/xform)
+[![MSRV](https://img.shields.io/badge/rustc-1.85+-blue.svg)](https://blog.rust-lang.org/2025/02/20/Rust-1.85.0.html)
+[![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE)
+
 Composable transformation primitives for Rust.
 
 Three paradigms, one protocol:
@@ -88,12 +94,41 @@ assert_eq!(result, vec![1, 2]);
 
 See [`examples/05_unified.rs`](examples/05_unified.rs) — sensor stream → transducer pipeline → BT alarm decision → reactive error recovery.
 
+### Async Nodes (feature `async-nodes`)
+
+```rust
+use xform::{async_node::AsyncNode, ConcurrentAsyncParallel, Outcome, ParallelPolicy};
+
+struct Sensor { threshold: u32 }
+
+#[async_trait::async_trait]
+impl AsyncNode<u32> for Sensor {
+    type State = u32;
+    async fn init(&self) -> u32 { 0 }
+    async fn step(&mut self, state: u32, input: u32) -> Outcome<u32> {
+        let next = state + input;
+        if next >= self.threshold { Outcome::Success(next) } else { Outcome::Running(next) }
+    }
+}
+
+// Two sensors polled concurrently each tick via join_all
+let mut par = ConcurrentAsyncParallel::<u32, u32>::new(
+    vec![Box::new(Sensor { threshold: 10 }), Box::new(Sensor { threshold: 10 })],
+    ParallelPolicy::RequireAll,
+);
+let states = par.init().await;           // [0, 0]
+let states = par.step(states, 6).await;  // Running([6, 6])
+let done   = par.step(states.take_state(), 5).await;  // Success([11, 11])
+assert!(done.is_success());
+```
+
 ## Feature Flags
 
 | Feature | Default | Description |
 |---------|---------|-------------|
 | `channel` | off | `ChannelDriver<A>` backed by `std::sync::mpsc` |
 | `async` | off | `TokioChannelDriver<A>` backed by `tokio::sync::mpsc` |
+| `async-nodes` | off | `AsyncNode` trait + async composites (`AsyncSequence`, `AsyncSelector`, `AsyncParallel`, `ConcurrentAsyncParallel`) |
 
 ## Examples
 
@@ -106,10 +141,12 @@ Run any example with `cargo run --example <name>`:
 | [`03_reactive`](examples/03_reactive.rs) | `Reaction`, `ReactiveStep`, `reactive_transduce` with error and early Done |
 | [`04_drivers`](examples/04_drivers.rs) | `Driver` trait, `IterDriver`; `ChannelDriver` and `TokioChannelDriver` when feature-enabled |
 | [`05_unified`](examples/05_unified.rs) | All three paradigms composing — transducer pipeline + BT decision + reactive error recovery |
+| [`06_async_nodes`](examples/06_async_nodes.rs) | `AsyncNode`, `AsyncSequence`, `ConcurrentAsyncParallel` — requires `async-nodes` feature |
 
 ```bash
 cargo run --example 05_unified
 cargo run --example 04_drivers --all-features
+cargo run --example 06_async_nodes --features async-nodes
 ```
 
 ## API Overview
@@ -134,6 +171,11 @@ use xform::{
     // Feature-gated drivers
     driver::ChannelDriver,       // feature = "channel"
     driver::TokioChannelDriver,  // feature = "async"
+    // Async BT nodes (feature = "async-nodes")
+    async_node::AsyncNode,
+    AsyncSequence, AsyncSelector, AsyncParallel, ConcurrentAsyncParallel,
+    // Fan-out reducer
+    ZipReducer,
 };
 ```
 
