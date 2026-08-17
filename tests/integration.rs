@@ -516,3 +516,30 @@ fn cancellation_handle_cancel_before_run_stops_immediately() {
     let result = driver.run_cancellable(VecSink::new(), &token);
     assert!(result.is_empty());
 }
+
+// ---- MulticastDriver tests ----
+
+#[derive(Clone)]
+struct SumReducer;
+impl Reducer<i32> for SumReducer {
+    type Result = i32;
+    fn init(&self) -> i32 { 0 }
+    fn step(&mut self, acc: i32, x: i32) -> Step<i32> { Step::Continue(acc + x) }
+    fn complete(&mut self, acc: i32) -> i32 { acc }
+}
+
+#[test]
+fn multicast_driver_fans_out_to_n_reducers() {
+    use xform::driver::MulticastDriver;
+    let driver = MulticastDriver::new(vec![1, 2, 3, 4]);
+    let results = driver.run_all(SumReducer, 3);
+    assert_eq!(results, vec![10, 10, 10]);
+}
+
+#[test]
+fn multicast_driver_single_reducer() {
+    use xform::driver::MulticastDriver;
+    let driver = MulticastDriver::new(vec![1, 2, 3]);
+    let results = driver.run_all(SumReducer, 1);
+    assert_eq!(results, vec![6]);
+}

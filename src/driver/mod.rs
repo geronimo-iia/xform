@@ -38,6 +38,9 @@ where
     }
 }
 
+pub mod multicast;
+pub use multicast::MulticastDriver;
+
 #[cfg(feature = "channel")]
 pub mod channel;
 #[cfg(feature = "channel")]
