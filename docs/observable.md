@@ -237,7 +237,22 @@ The transducer is unaffected. Only the driver loop changes.
 
 ## Open Questions
 
-1. Backpressure signaling through composed chains without leaking driver concerns into transducer logic.
-2. Glitch-free propagation: does step-by-step semantics (each `step` is atomic) suffice, or must the driver batch?
-3. Cancellation token: pass as part of the accumulator, or as a side channel from driver to reducer?
-4. Multicast driver: fan-out to N reducer chains — how to share-or-clone input without requiring `Clone` on all types?
+1. ~~Backpressure signaling through composed chains~~ — **Resolved (v0.2).**
+   `Step::Done` is the in-band signal; transducer logic is unchanged.
+   `BoundedChannelDriver` (feature `channel`) blocks the sender when the channel is full,
+   applying driver-level backpressure without touching the transducer or accumulator.
+
+2. ~~Glitch-free propagation~~ — **Resolved (v0.2).**
+   Step-by-step semantics alone are not sufficient when derived values must be consistent.
+   `BatchDriver` is the driver-level answer: it calls `complete`+`init` between batches,
+   ensuring each batch is a coherent epoch before the next begins.
+
+3. ~~Cancellation token~~ — **Resolved (v0.2).**
+   Side-channel chosen: `CancellationToken` wraps `Arc<AtomicBool>`; `CancellationHandle`
+   is the write end. `DriverExt::run_cancellable` wraps any reducer in `CancelReducer`,
+   which checks the flag on each `step`. The accumulator type is unchanged.
+
+4. ~~Multicast driver~~ — **Resolved (v0.2).**
+   `MulticastDriver<A: Clone>` drives N independent reducer chains.
+   Items are cloned once per reducer. For non-`Clone` types, use `A = Arc<T>`
+   (cheap pointer clone, shared ownership).

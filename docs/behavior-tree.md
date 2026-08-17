@@ -270,7 +270,23 @@ let pipeline: Sequence<Event, State> = Sequence::new(vec![
 
 ## Open Questions
 
-1. Decorator nodes as higher-order transducers: how to express inversion (`Inverter`), repeat, timeout cleanly in the trait design?
-2. Priority interruption in composed chains: where does the preemption signal enter — driver, decorator, or a new `Outcome::Interrupted` variant?
-3. Async nodes: should `step` be `async fn step(...)`, or should async nodes return a `Yield`-like outcome and the scheduler holds the future?
-4. State adapters for heterogeneous composites: ergonomic approach to nest `Parallel<S>` (State=`Vec<S>`) inside `Sequence<S>` (State=`S`)?
+1. ~~Decorator nodes as higher-order transducers~~ — **Resolved (v0.2).**
+   `Inverter<N>`, `Repeat<N>`, and `NodeMapState<N, S, ToInner, FromInner>` are in `src/decorator.rs`.
+   Each wraps a `Node<Stim>` and delegates `step`/`interrupt`; no new trait machinery needed.
+
+2. ~~Priority interruption in composed chains~~ — **Resolved (v0.2).**
+   `Outcome::Interrupted(S)` is the new variant. `Node::interrupt()` is a default-no-op method;
+   composites override it to recursively interrupt children.
+   The signal enters via the driver: it calls `interrupt()` on the root node then delivers the
+   high-priority input on the next tick. `Sequence`, `Selector`, and `Parallel` all reset their
+   children on `Interrupted` and propagate the variant upward.
+
+3. ~~Async nodes~~ — **Resolved (v0.2).**
+   `async fn step(...)` approach chosen via `AsyncNode<Stimulus>` trait (feature `async-nodes`).
+   Only leaf nodes are async; composites remain synchronous. Async scheduler and async composites
+   are deferred to v0.3 (`YieldToken` / `SimpleScheduler`).
+
+4. State adapters for heterogeneous composites — **Open (v0.3 target).**
+   `NodeMapState<N, S, ToInner, FromInner>` covers the single-child adapter case.
+   A full ergonomic solution for nesting `Parallel<S>` (State=`Vec<S>`) inside a homogeneous
+   composite still requires explicit adapter boilerplate.

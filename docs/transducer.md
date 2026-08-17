@@ -205,6 +205,14 @@ let result = TokioChannelDriver::new(rx).run(xform).await;
 
 ## Open Questions
 
-1. Backpressure signaling through composed chains without leaking driver concerns into transducer logic.
+1. ~~Backpressure signaling through composed chains~~ — **Resolved (v0.2).**
+   `Step::Done` is the in-band signal; the transducer layer is unchanged.
+   `BoundedChannelDriver` applies bounded backpressure at the driver boundary: the sender blocks when the channel is full, so no driver concerns leak into transducer logic.
+
 2. Formal composition trait: can the GAT where-clause be made ergonomic in stable Rust?
-3. Async-native transducer variant: `async fn step(...)` for transducers that await internally.
+   **Not a roadmap item.** The `compose(f, g)` helper hits HRTB/lifetime limitations in current stable Rust. Manual nesting (`f.apply(g.apply(sink))`) is the permanent idiom until the language evolves.
+
+3. ~~Async-native transducer variant~~ — **Resolved (v0.2).**
+   Leaf nodes with async internals implement `AsyncNode<Stimulus>` (feature `async-nodes`).
+   Transducers themselves remain synchronous; async is confined to the leaf node protocol.
+   Uses `async-trait` until Rust stabilizes RPITIT for trait methods.
