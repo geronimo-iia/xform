@@ -200,7 +200,7 @@ impl<Stim: Clone, S> Node<Stim> for Parallel<Stim, S> {
 }
 ```
 
-**Note on nesting Parallel inside Sequence:** `Sequence<Stim, S>` requires `State = S`, but `Parallel::State = Vec<S>`. Mixing them directly requires a state adapter. This is an accepted limitation in v0.1.
+**Note on nesting Parallel inside Sequence:** `Sequence<Stim, S>` requires `State = S`, but `Parallel::State = Vec<S>`. `NodeMapState<N, S, ToInner, FromInner>` handles the single-child adapter case; a full ergonomic solution for deep heterogeneous nesting is a v0.3 target.
 
 ## Leaf Node Primitives
 
@@ -265,28 +265,7 @@ let pipeline: Sequence<Event, State> = Sequence::new(vec![
 |---------|-------|
 | Shared blackboard vs owned state | Classic BT uses global blackboard; unified model threads owned state — more Rust-idiomatic, forces explicit data flow |
 | Re-evaluation vs stateful Running | Some BT engines re-evaluate the whole tree each frame; stateful Running requires resuming the right child |
-| Priority interruption | A higher-priority subtree should preempt a Running child — needs explicit interrupt protocol in the driver or a Decorator node |
-| Parallel state homogeneity | All children in a composite share the same `S` type; mixing state types requires adapters |
-
-## Open Questions
-
-1. ~~Decorator nodes as higher-order transducers~~ — **Resolved (v0.2).**
-   `Inverter<N>`, `Repeat<N>`, and `NodeMapState<N, S, ToInner, FromInner>` are in `src/decorator.rs`.
-   Each wraps a `Node<Stim>` and delegates `step`/`interrupt`; no new trait machinery needed.
-
-2. ~~Priority interruption in composed chains~~ — **Resolved (v0.2).**
-   `Outcome::Interrupted(S)` is the new variant. `Node::interrupt()` is a default-no-op method;
-   composites override it to recursively interrupt children.
-   The signal enters via the driver: it calls `interrupt()` on the root node then delivers the
-   high-priority input on the next tick. `Sequence`, `Selector`, and `Parallel` all reset their
-   children on `Interrupted` and propagate the variant upward.
-
-3. ~~Async nodes~~ — **Resolved (v0.2).**
-   `async fn step(...)` approach chosen via `AsyncNode<Stimulus>` trait (feature `async-nodes`).
-   Only leaf nodes are async; composites remain synchronous. Async scheduler and async composites
-   are deferred to v0.3 (`YieldToken` / `SimpleScheduler`).
-
-4. State adapters for heterogeneous composites — **Open (v0.3 target).**
-   `NodeMapState<N, S, ToInner, FromInner>` covers the single-child adapter case.
-   A full ergonomic solution for nesting `Parallel<S>` (State=`Vec<S>`) inside a homogeneous
-   composite still requires explicit adapter boilerplate.
+| Priority interruption | `Outcome::Interrupted(S)` variant + `Node::interrupt()` default method; driver calls `interrupt()` on root, then delivers the high-priority input; composites reset children and propagate upward |
+| Decorator nodes | `Inverter<N>`, `Repeat<N>`, `NodeMapState<N,S,ToInner,FromInner>` in `src/decorator.rs`; each wraps a `Node<Stim>` and delegates `step`/`interrupt` |
+| Async leaf nodes | `AsyncNode<Stimulus>` trait (feature `async-nodes`); only leaves are async; composites stay synchronous; async scheduler deferred to v0.3 |
+| Parallel state homogeneity | All children share the same `S` type; `NodeMapState` handles single-child adapters; deep heterogeneous nesting is a v0.3 target |

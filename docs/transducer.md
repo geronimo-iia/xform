@@ -200,19 +200,12 @@ let result = TokioChannelDriver::new(rx).run(xform).await;
 ## Design Considerations
 
 - **Error handling**: `Reaction::Error` (see [observable.md](observable.md)) keeps error in-band without changing the driver interface.
-- **Backpressure**: expressed through `Step::Done` (consumer saturated) or a bounded accumulator.
+- **Backpressure**: `Step::Done` is the in-band signal (consumer saturated). For push sources, `BoundedChannelDriver` (feature `channel`) blocks the sender when the channel is full — no changes to transducer logic needed.
 - **No global state**: transducers are values; closures capture immutable context or owned state.
+- **Async leaf nodes**: transducers remain synchronous. Leaf nodes with async internals implement `AsyncNode<Stimulus>` (feature `async-nodes`); uses `async-trait` until RPITIT stabilizes for trait methods.
 
-## Open Questions
+## Known Limitations
 
-1. ~~Backpressure signaling through composed chains~~ — **Resolved (v0.2).**
-   `Step::Done` is the in-band signal; the transducer layer is unchanged.
-   `BoundedChannelDriver` applies bounded backpressure at the driver boundary: the sender blocks when the channel is full, so no driver concerns leak into transducer logic.
-
-2. Formal composition trait: can the GAT where-clause be made ergonomic in stable Rust?
-   **Not a roadmap item.** The `compose(f, g)` helper hits HRTB/lifetime limitations in current stable Rust. Manual nesting (`f.apply(g.apply(sink))`) is the permanent idiom until the language evolves.
-
-3. ~~Async-native transducer variant~~ — **Resolved (v0.2).**
-   Leaf nodes with async internals implement `AsyncNode<Stimulus>` (feature `async-nodes`).
-   Transducers themselves remain synchronous; async is confined to the leaf node protocol.
-   Uses `async-trait` until Rust stabilizes RPITIT for trait methods.
+**Formal composition helper**: `compose(f, g)` cannot be expressed in stable Rust today.
+Expressing `G::Reducer<F::Reducer<R>>` requires HRTB `for<T: Reducer<A>>` on the GAT,
+which is not supported. Manual nesting (`f.apply(g.apply(sink))`) is the permanent idiom.

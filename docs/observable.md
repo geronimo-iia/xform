@@ -201,7 +201,7 @@ let result = TokioChannelDriver::new(rx).run(xform).await;
 | Error | MissingBackpressure | `Reaction::Error` |
 | Slow producer | (not in Rx) | `Step::Continue` with bounded accumulator |
 
-Backpressure in the unified model: `Reaction::Done` (consumer saturated) or a bounded accumulator that signals back through the driver.
+Backpressure in the unified model: `Step::Done` (consumer saturated) signals through the composed chain without touching transducer logic. For push sources, `BoundedChannelDriver` (feature `channel`) blocks the sender when the channel is full — driver-level backpressure with no API changes to the transducer or accumulator.
 
 ## Multicasting and Hot Observables
 
@@ -211,6 +211,8 @@ A `Subject` in Rx is a push source with multiple subscribers. In the unified mod
 - **Hot (push) driver / Subject**: fans out to a list of reducer chains
 
 The transducer is the same in both cases; multicasting is a property of the driver, not the transformation.
+
+`MulticastDriver<A: Clone>` drives N independent reducer chains: each item is cloned once per reducer. For non-`Clone` types, use `A = Arc<T>` (cheap pointer clone, shared ownership).
 
 ## Schedulers as Driver Configuration
 
@@ -232,27 +234,5 @@ The transducer is unaffected. Only the driver loop changes.
 | Tension | Notes |
 |---------|-------|
 | Operator fusion | Compose at build time (transducer nesting) vs fuse at runtime — transducer approach is static fusion |
-| Cancellation | Token propagation through the chain vs cooperative `Done` from inner reducer |
-| Glitch freedom | Driver must sort subscribers topologically; transducer itself is unaware |
-
-## Open Questions
-
-1. ~~Backpressure signaling through composed chains~~ — **Resolved (v0.2).**
-   `Step::Done` is the in-band signal; transducer logic is unchanged.
-   `BoundedChannelDriver` (feature `channel`) blocks the sender when the channel is full,
-   applying driver-level backpressure without touching the transducer or accumulator.
-
-2. ~~Glitch-free propagation~~ — **Resolved (v0.2).**
-   Step-by-step semantics alone are not sufficient when derived values must be consistent.
-   `BatchDriver` is the driver-level answer: it calls `complete`+`init` between batches,
-   ensuring each batch is a coherent epoch before the next begins.
-
-3. ~~Cancellation token~~ — **Resolved (v0.2).**
-   Side-channel chosen: `CancellationToken` wraps `Arc<AtomicBool>`; `CancellationHandle`
-   is the write end. `DriverExt::run_cancellable` wraps any reducer in `CancelReducer`,
-   which checks the flag on each `step`. The accumulator type is unchanged.
-
-4. ~~Multicast driver~~ — **Resolved (v0.2).**
-   `MulticastDriver<A: Clone>` drives N independent reducer chains.
-   Items are cloned once per reducer. For non-`Clone` types, use `A = Arc<T>`
-   (cheap pointer clone, shared ownership).
+| Cancellation | Side-channel: `CancellationToken` wraps `Arc<AtomicBool>`; `DriverExt::run_cancellable` wraps any reducer in `CancelReducer` that checks the flag on each `step`; accumulator type unchanged |
+| Glitch freedom | `BatchDriver` calls `complete`+`init` between batches — each batch is a coherent epoch; step-by-step alone is insufficient when derived values must be consistent |
