@@ -260,11 +260,13 @@ pub trait AsyncNode<Stimulus: Send>: Send {
 }
 ```
 
-`AsyncSequence`, `AsyncSelector`, and `AsyncParallel` compose `AsyncNode` children.
+`AsyncSequence`, `AsyncSelector`, `AsyncParallel`, and `ConcurrentAsyncParallel` compose `AsyncNode` children.
 Each composite implements `AsyncNode` itself — async trees are fully nestable.
 
-Children are awaited sequentially within each tick. True concurrent child dispatch
-(spawning independent tasks) is deferred to v0.5.
+`AsyncParallel` awaits children sequentially within each tick (one at a time).
+`ConcurrentAsyncParallel` uses `join_all` — all children make progress simultaneously
+within a single task (cooperative async concurrency, correct for IO-bound nodes).
+True multi-threaded task spawning via `tokio::task::JoinSet` is deferred to v0.6.
 
 `DynAsyncNode<Stimulus, S>` is the object-safe companion; the blanket impl covers all
 `N: AsyncNode<Stimulus> + Sync` automatically — same pattern as `DynNode` for sync composites.
@@ -292,5 +294,5 @@ let pipeline: Sequence<Event, State> = Sequence::new(vec![
 | Re-evaluation vs stateful Running | Some BT engines re-evaluate the whole tree each frame; stateful Running requires resuming the right child |
 | Priority interruption | `Outcome::Interrupted(S)` variant + `Node::interrupt()` default method; driver calls `interrupt()` on root, then delivers the high-priority input; composites reset children and propagate upward |
 | Decorator nodes | `Inverter<N>`, `Repeat<N>`, `NodeMapState<N,S,ToInner,FromInner>` in `src/decorator.rs`; each wraps a `Node<Stim>` and delegates `step`/`interrupt` |
-| Async leaf nodes | `AsyncNode<Stimulus>` trait (feature `async-nodes`); async composites (`AsyncSequence`, `AsyncSelector`, `AsyncParallel`) available; children awaited sequentially; true concurrent dispatch deferred to v0.5 |
+| Async leaf nodes | `AsyncNode<Stimulus>` (feature `async-nodes`); `AsyncSequence`, `AsyncSelector`, `AsyncParallel` (sequential), `ConcurrentAsyncParallel` (`join_all`, IO-concurrent); multi-threaded task spawn deferred to v0.6 |
 | Parallel state homogeneity | All children share the same `S` type; `NodeMapState` handles single-child adapters; deep heterogeneous nesting is a v0.3 target |
