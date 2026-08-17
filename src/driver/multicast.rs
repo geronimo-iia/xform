@@ -1,3 +1,4 @@
+//! Multicast driver: fans one source over N independent reducer chains.
 use crate::reducer::{Reducer, Step};
 
 /// Fan-out driver: drives N independent reducer chains over the same source.
@@ -9,6 +10,7 @@ pub struct MulticastDriver<A> {
 }
 
 impl<A: Clone> MulticastDriver<A> {
+    /// Collect `source` for fan-out driving. Each item is cloned once per reducer.
     pub fn new(source: impl IntoIterator<Item = A>) -> Self {
         MulticastDriver { source: source.into_iter().collect() }
     }

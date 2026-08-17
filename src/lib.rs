@@ -1,3 +1,4 @@
+#![deny(missing_docs)]
 //! Composable transformation primitives.
 //!
 //! Three paradigms, one protocol:
@@ -5,6 +6,13 @@
 //! - **Monadic composition** — `UnitResult<S, O>` monad with `and_then`/`map`/`or_else`
 //! - **Observable unification** — Rx operators as transducers; driver abstracts push/pull/async
 //! - **Behavior tree unification** — BT tick protocol as transducer step; composite nodes as meta-transducers
+//!
+//! # Feature Flags
+//!
+//! - `channel` — `ChannelDriver<A>` backed by `std::sync::mpsc`
+//! - `async` — `TokioChannelDriver<A>` backed by `tokio::sync::mpsc`
+//! - `async-nodes` — `AsyncNode` trait + async composites (`AsyncSequence`, `AsyncSelector`,
+//!   `AsyncParallel`, `ConcurrentAsyncParallel`); uses `futures-util` for `join_all`
 
 pub mod composite;
 pub mod decorator;

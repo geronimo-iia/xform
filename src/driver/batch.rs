@@ -1,3 +1,4 @@
+//! Batch driver: runs a reducer over fixed-size chunks of a source.
 use crate::reducer::{Reducer, Step};
 
 /// Driver that groups source items into batches and calls `complete` + re-`init` between each.
@@ -10,6 +11,7 @@ pub struct BatchDriver<A> {
 }
 
 impl<A> BatchDriver<A> {
+    /// Wrap `source` with a batch size of `batch_size`. Panics if `batch_size == 0`.
     pub fn new(source: Vec<A>, batch_size: usize) -> Self {
         assert!(batch_size > 0, "batch_size must be > 0");
         BatchDriver { source, batch_size }

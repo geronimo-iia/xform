@@ -1,3 +1,4 @@
+//! Cooperative scheduler for `UnitResult::Yield` suspension.
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -12,17 +13,20 @@ pub struct YieldToken(Arc<AtomicBool>);
 pub struct SchedulerHandle(Arc<AtomicBool>);
 
 impl YieldToken {
+    /// Create a linked `(YieldToken, SchedulerHandle)` pair. Pass the token to `SimpleScheduler::enqueue`.
     pub fn new() -> (YieldToken, SchedulerHandle) {
         let flag = Arc::new(AtomicBool::new(false));
         (YieldToken(flag.clone()), SchedulerHandle(flag))
     }
 
+    /// Returns `true` if the paired `SchedulerHandle::resume()` has been called.
     pub fn is_ready(&self) -> bool {
         self.0.load(Ordering::Acquire)
     }
 }
 
 impl SchedulerHandle {
+    /// Signal that the suspended step is ready to resume. Idempotent.
     pub fn resume(&self) {
         self.0.store(true, Ordering::Release);
     }
@@ -39,10 +43,12 @@ pub struct SimpleScheduler<S, O> {
 }
 
 impl<S, O> SimpleScheduler<S, O> {
+    /// Create an empty scheduler.
     pub fn new() -> Self {
         SimpleScheduler { queue: std::collections::VecDeque::new() }
     }
 
+    /// Enqueue a suspended step. `cont` is the continuation called when `token` becomes ready.
     pub fn enqueue(
         &mut self,
         state: S,
@@ -76,6 +82,7 @@ impl<S, O> SimpleScheduler<S, O> {
         results
     }
 
+    /// Returns `true` if no steps are queued.
     pub fn is_empty(&self) -> bool {
         self.queue.is_empty()
     }

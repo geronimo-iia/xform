@@ -1,3 +1,4 @@
+//! Decorator nodes: `Inverter`, `Repeat`, `NodeMapState`.
 use std::marker::PhantomData;
 
 use crate::node::{Node, Outcome};
@@ -6,6 +7,7 @@ use crate::node::{Node, Outcome};
 pub struct Inverter<N>(pub N);
 
 impl<N> Inverter<N> {
+    /// Wrap `inner`, inverting its `Success`/`Failure` outcomes.
     pub fn new(inner: N) -> Self {
         Inverter(inner)
     }
@@ -38,12 +40,15 @@ impl<Stim, N: Node<Stim>> Node<Stim> for Inverter<N> {
 /// Re-runs inner node up to `max` times (None = infinite). Returns `Success` after N completions.
 /// Returns `Failure` immediately if inner fails.
 pub struct Repeat<N> {
+    /// The inner node re-ticked each loop iteration.
     pub inner: N,
+    /// Maximum repetitions before force-success. `None` = repeat until inner fails.
     pub max: Option<usize>,
     count: usize,
 }
 
 impl<N> Repeat<N> {
+    /// Wrap `inner`. Pass `None` for `max` to repeat indefinitely until `Failure`.
     pub fn new(inner: N, max: Option<usize>) -> Self {
         Repeat { inner, max, count: 0 }
     }
@@ -100,6 +105,7 @@ pub struct NodeMapState<N, S, ToInner, FromInner> {
 }
 
 impl<N, S, ToInner, FromInner> NodeMapState<N, S, ToInner, FromInner> {
+    /// Wrap `inner` with `to_inner` (outer→inner state) and `from_inner` (inner→outer state).
     pub fn new(inner: N, to_inner: ToInner, from_inner: FromInner) -> Self {
         NodeMapState { inner, to_inner, from_inner, _s: PhantomData }
     }

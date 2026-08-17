@@ -1,14 +1,18 @@
+//! Driver abstraction and built-in drivers.
 use crate::reducer::Reducer;
 
 pub mod cancellation;
 pub use cancellation::{CancellationHandle, CancellationToken};
 
+/// Drive a reducing function over a source. Owns the iteration loop; the transducer is unaware of it.
 pub trait Driver<A> {
+    /// Run `reducer` over the full source and return the final accumulated result.
     fn run<R: Reducer<A>>(&self, reducer: R) -> R::Result;
 }
 
 /// Extension trait adding cancellation support to any `Driver`.
 pub trait DriverExt<A>: Driver<A> {
+    /// Run `reducer` over the source, stopping early if `token` is cancelled before the next step.
     fn run_cancellable<R: Reducer<A>>(
         &self,
         reducer: R,

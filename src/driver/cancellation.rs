@@ -1,3 +1,4 @@
+//! Cancellation support for drivers via `CancellationToken` / `CancellationHandle`.
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -10,11 +11,13 @@ pub struct CancellationToken(Arc<AtomicBool>);
 pub struct CancellationHandle(Arc<AtomicBool>);
 
 impl CancellationToken {
+    /// Create a linked `(CancellationToken, CancellationHandle)` pair. Pass the token to the driver.
     pub fn new() -> (CancellationToken, CancellationHandle) {
         let flag = Arc::new(AtomicBool::new(false));
         (CancellationToken(flag.clone()), CancellationHandle(flag))
     }
 
+    /// Returns `true` if `cancel()` has been called on the paired handle.
     pub fn is_cancelled(&self) -> bool {
         self.0.load(Ordering::Relaxed)
     }
@@ -27,6 +30,7 @@ impl Default for CancellationToken {
 }
 
 impl CancellationHandle {
+    /// Signal cancellation. The driver stops before the next `step` call.
     pub fn cancel(&self) {
         self.0.store(true, Ordering::Relaxed);
     }

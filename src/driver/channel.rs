@@ -1,3 +1,4 @@
+//! Channel-backed drivers: `ChannelDriver` (unbounded) and `BoundedChannelDriver` (backpressure).
 use crate::driver::Driver;
 use crate::reducer::{Reducer, Step};
 
@@ -8,6 +9,7 @@ pub struct BoundedChannelDriver<A> {
 }
 
 impl<A> BoundedChannelDriver<A> {
+    /// Create a `(SyncSender<A>, BoundedChannelDriver<A>)` pair with the given channel bound.
     pub fn channel(bound: usize) -> (std::sync::mpsc::SyncSender<A>, Self) {
         let (tx, rx) = std::sync::mpsc::sync_channel(bound);
         (tx, BoundedChannelDriver { rx })
@@ -35,6 +37,7 @@ pub struct ChannelDriver<A> {
 }
 
 impl<A> ChannelDriver<A> {
+    /// Wrap an existing `Receiver<A>` as a `ChannelDriver`.
     pub fn new(rx: std::sync::mpsc::Receiver<A>) -> Self {
         ChannelDriver { rx }
     }

@@ -1,3 +1,5 @@
+//! `Node` trait, `Outcome`, `ParallelPolicy`, and `DynNode` companion.
+
 /// Outcome of one behavior tree tick.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome<S> {
@@ -12,6 +14,7 @@ pub enum Outcome<S> {
 }
 
 impl<S> Outcome<S> {
+    /// Map the inner state, preserving the `Outcome` variant.
     pub fn map_state<S2>(self, f: impl FnOnce(S) -> S2) -> Outcome<S2> {
         match self {
             Outcome::Running(s) => Outcome::Running(f(s)),
@@ -21,11 +24,16 @@ impl<S> Outcome<S> {
         }
     }
 
+    /// Returns `true` if the outcome is `Running`.
     pub fn is_running(&self) -> bool { matches!(self, Outcome::Running(_)) }
+    /// Returns `true` if the outcome is `Success`.
     pub fn is_success(&self) -> bool { matches!(self, Outcome::Success(_)) }
+    /// Returns `true` if the outcome is `Failure`.
     pub fn is_failure(&self) -> bool { matches!(self, Outcome::Failure(_)) }
+    /// Returns `true` if the outcome is `Interrupted`.
     pub fn is_interrupted(&self) -> bool { matches!(self, Outcome::Interrupted(_)) }
 
+    /// Consume the outcome and return the inner state, regardless of variant.
     pub fn take_state(self) -> S {
         match self {
             Outcome::Running(s)
@@ -45,9 +53,12 @@ impl<S> Outcome<S> {
 ///
 /// Filter transducer ≡ Condition node: same predicate, different return encoding.
 pub trait Node<Stimulus> {
+    /// Owned state threaded through each tick.
     type State;
 
+    /// Construct the initial state before the first tick.
     fn init(&self) -> Self::State;
+    /// Advance one tick: receive owned `state` and `input`, return new `Outcome`.
     fn step(&mut self, state: Self::State, input: Stimulus) -> Outcome<Self::State>;
     /// Re-arm for the next evaluation cycle.
     fn reset(&mut self) {}
@@ -59,9 +70,13 @@ pub trait Node<Stimulus> {
 ///
 /// Blanket impl covers all `N: Node<Stimulus>` automatically.
 pub trait DynNode<Stimulus, S> {
+    /// Object-safe `init` for dynamic dispatch in composite nodes.
     fn dyn_init(&self) -> S;
+    /// Object-safe `step` for dynamic dispatch in composite nodes.
     fn dyn_step(&mut self, state: S, input: Stimulus) -> Outcome<S>;
+    /// Object-safe `reset` for dynamic dispatch.
     fn dyn_reset(&mut self);
+    /// Object-safe `interrupt` for dynamic dispatch.
     fn dyn_interrupt(&mut self);
 }
 

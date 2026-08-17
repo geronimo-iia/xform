@@ -1,3 +1,4 @@
+//! `Transducer` trait and primitive implementations.
 use crate::reducer::{Reducer, Step};
 
 /// A transducer transforms a reducer over `A` into a reducer over `B`.
@@ -16,8 +17,10 @@ use crate::reducer::{Reducer, Step};
 /// Formal generic `compose(f, g)` requires expressing `G::Reducer<F::Reducer<R>>` across
 /// two GAT impls — provable but not yet automatically inferred by Rust without HRTB.
 pub trait Transducer<A, B> {
+    /// The constructed reducer type, parameterised over the inner reducer `R`.
     type Reducer<R: Reducer<A>>: Reducer<B>;
 
+    /// Wrap `inner` with this transducer's transformation logic and return the composed reducer.
     fn apply<R: Reducer<A>>(self, inner: R) -> Self::Reducer<R>;
 }
 
@@ -26,6 +29,7 @@ pub trait Transducer<A, B> {
 /// Map each element through `f`.
 pub struct Map<F>(pub F);
 
+#[doc(hidden)]
 pub struct MapReducer<F, R> {
     f: F,
     inner: R,
@@ -58,6 +62,7 @@ impl<A, B, F: Fn(B) -> A> Transducer<A, B> for Map<F> {
 /// Filter ≡ BT Condition node: same predicate logic, different return encoding.
 pub struct Filter<F>(pub F);
 
+#[doc(hidden)]
 pub struct FilterReducer<F, R> {
     pred: F,
     inner: R,
@@ -87,10 +92,13 @@ impl<A, F: Fn(&A) -> bool> Transducer<A, A> for Filter<F> {
 
 /// Running aggregate: each input updates internal state `S` and emits it downstream.
 pub struct Scan<S, F> {
+    /// Initial value of the running aggregate.
     pub init: S,
+    /// Folding function: `(current_state, input) -> next_state`.
     pub f: F,
 }
 
+#[doc(hidden)]
 pub struct ScanReducer<S, F, R> {
     state: S,
     f: F,
@@ -128,6 +136,7 @@ where
 /// Emit `Step::Done` after the first `n` elements.
 pub struct Take(pub usize);
 
+#[doc(hidden)]
 pub struct TakeReducer<R> {
     limit: usize,
     count: usize,
@@ -160,6 +169,7 @@ impl<A> Transducer<A, A> for Take {
 /// Emit `Step::Done` when `pred` first returns false.
 pub struct TakeWhile<F>(pub F);
 
+#[doc(hidden)]
 pub struct TakeWhileReducer<F, R> {
     pred: F,
     inner: R,
@@ -192,6 +202,7 @@ impl<A, F: Fn(&A) -> bool> Transducer<A, A> for TakeWhile<F> {
 /// Expand each input into an iterator of outputs, feeding each to the inner reducer.
 pub struct FlatMap<F>(pub F);
 
+#[doc(hidden)]
 pub struct FlatMapReducer<F, R> {
     f: F,
     inner: R,
@@ -236,7 +247,9 @@ where
 /// Requires `A: Clone` to feed each item to both reducers independently.
 /// Either `Done` signal terminates both.
 pub struct ZipReducer<R1, R2> {
+    /// First reducer in the fan-out pair.
     pub r1: R1,
+    /// Second reducer in the fan-out pair.
     pub r2: R2,
 }
 

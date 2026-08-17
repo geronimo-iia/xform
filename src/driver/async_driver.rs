@@ -1,3 +1,4 @@
+//! Async Tokio channel driver (feature `async`).
 use crate::reducer::{Reducer, Step};
 
 /// Async driver backed by `tokio::sync::mpsc::UnboundedReceiver`.
@@ -9,10 +10,12 @@ pub struct TokioChannelDriver<A> {
 }
 
 impl<A> TokioChannelDriver<A> {
+    /// Wrap an existing `UnboundedReceiver<A>` as a `TokioChannelDriver`.
     pub fn new(rx: tokio::sync::mpsc::UnboundedReceiver<A>) -> Self {
         TokioChannelDriver { rx }
     }
 
+    /// Drive `reducer` over incoming messages, consuming `self`. Terminates when sender drops or `Step::Done`.
     pub async fn run<R: Reducer<A>>(mut self, mut reducer: R) -> R::Result {
         let mut acc = reducer.init();
         while let Some(item) = self.rx.recv().await {

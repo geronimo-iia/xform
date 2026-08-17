@@ -1,10 +1,14 @@
+//! `UnitResult` monad with `and_then`/`map`/`or_else`.
+
 /// Error type carried by a failed unit step.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnitError {
+    /// Human-readable description of the failure.
     pub message: String,
 }
 
 impl UnitError {
+    /// Construct a `UnitError` from any string-like value.
     pub fn new(msg: impl Into<String>) -> Self {
         UnitError { message: msg.into() }
     }
@@ -23,11 +27,17 @@ impl UnitError {
 /// `PartialEq`: two `Yield` variants are equal iff their states are equal (token ignored).
 /// `Clone`: clones the `YieldToken` (shared readiness flag — both clones see the resume).
 pub enum UnitResult<S, O> {
+    /// Step produced one output item; processing continues.
     Emit(S, O),
+    /// Step consumed input without producing output; processing continues.
     Silent(S),
+    /// Step signals end-of-stream; carries an optional final output.
     Done(S, Option<O>),
+    /// Step failed; error recovery possible via `or_else`.
     Fail(S, UnitError),
+    /// Step suspends until the scheduler signals the `YieldToken`.
     Yield(S, crate::scheduler::YieldToken),
+    /// Step produced multiple output items; use `flat_map_emit` to reduce.
     FlatEmit(S, Vec<O>),
 }
 
@@ -88,6 +98,7 @@ impl<S, O> UnitResult<S, O> {
         }
     }
 
+    /// Map the state component, preserving the variant and any carried output values.
     pub fn map_state<S2>(self, f: impl FnOnce(S) -> S2) -> UnitResult<S2, O> {
         match self {
             UnitResult::Emit(s, o) => UnitResult::Emit(f(s), o),
@@ -151,18 +162,22 @@ impl<S, O> UnitResult<S, O> {
 
     // --- Utilities ---
 
+    /// Returns `true` if the variant is `Emit`.
     pub fn is_emit(&self) -> bool {
         matches!(self, UnitResult::Emit(_, _))
     }
 
+    /// Returns `true` if the variant is `FlatEmit`.
     pub fn is_flat_emit(&self) -> bool {
         matches!(self, UnitResult::FlatEmit(_, _))
     }
 
+    /// Returns `true` if the variant is `Done` or `Fail`.
     pub fn is_terminal(&self) -> bool {
         matches!(self, UnitResult::Done(_, _) | UnitResult::Fail(_, _))
     }
 
+    /// Borrow the state component without consuming the value.
     pub fn state(&self) -> &S {
         match self {
             UnitResult::Emit(s, _)
@@ -174,6 +189,7 @@ impl<S, O> UnitResult<S, O> {
         }
     }
 
+    /// Consume the value and return the state component.
     pub fn take_state(self) -> S {
         match self {
             UnitResult::Emit(s, _)

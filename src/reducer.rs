@@ -1,3 +1,5 @@
+//! Core reducing protocol: `Step`, `Reducer`, `transduce`.
+
 /// Signals whether reduction should continue or terminate early.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Step<R> {
@@ -8,6 +10,7 @@ pub enum Step<R> {
 }
 
 impl<R> Step<R> {
+    /// Map the inner accumulator value, preserving the `Continue`/`Done` variant.
     pub fn map<R2>(self, f: impl FnOnce(R) -> R2) -> Step<R2> {
         match self {
             Step::Continue(r) => Step::Continue(f(r)),
@@ -15,10 +18,12 @@ impl<R> Step<R> {
         }
     }
 
+    /// Returns `true` if the step signals early termination.
     pub fn is_done(&self) -> bool {
         matches!(self, Step::Done(_))
     }
 
+    /// Consume the step and return the inner accumulator regardless of variant.
     pub fn into_inner(self) -> R {
         match self {
             Step::Continue(r) | Step::Done(r) => r,
@@ -33,10 +38,14 @@ impl<R> Step<R> {
 /// - `step` — process one input, return updated accumulator (and whether to terminate)
 /// - `complete` — flush any buffered state and return the final accumulator
 pub trait Reducer<A> {
+    /// The accumulated result type.
     type Result;
 
+    /// Construct the initial accumulator before the first input.
     fn init(&self) -> Self::Result;
+    /// Process one input; return `Continue` to keep going or `Done` for early termination.
     fn step(&mut self, acc: Self::Result, input: A) -> Step<Self::Result>;
+    /// Flush any buffered state and return the final result after all inputs.
     fn complete(&mut self, acc: Self::Result) -> Self::Result;
 }
 

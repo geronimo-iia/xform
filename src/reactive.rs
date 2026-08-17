@@ -1,24 +1,32 @@
+//! Reactive step protocol: `Reaction`, `ReactiveStep`, `reactive_transduce`.
+
 /// Terminal/continue signal for reactive (observable-style) step functions.
 ///
 /// Extends `Step<S>` with an `Error` variant — maps to the Rx `on_error` terminal.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reaction<S, E> {
+    /// Step produced output; continue processing.
     Continue(S),
+    /// Step encountered an error; triggers `on_error` recovery.
     Error(S, E),
+    /// Step signals end-of-stream; triggers `complete`.
     Done(S),
 }
 
 impl<S, E> Reaction<S, E> {
+    /// Returns `true` if the reaction is `Error` or `Done`.
     pub fn is_terminal(&self) -> bool {
         matches!(self, Reaction::Error(_, _) | Reaction::Done(_))
     }
 
+    /// Consume the reaction and return the inner state.
     pub fn take_state(self) -> S {
         match self {
             Reaction::Continue(s) | Reaction::Error(s, _) | Reaction::Done(s) => s,
         }
     }
 
+    /// Map the state component, preserving the variant and any carried values.
     pub fn map_state<S2>(self, f: impl FnOnce(S) -> S2) -> Reaction<S2, E> {
         match self {
             Reaction::Continue(s) => Reaction::Continue(f(s)),
@@ -35,11 +43,16 @@ impl<S, E> Reaction<S, E> {
 /// - `on_error` ← `on_error`
 /// - `complete` ← `on_complete`
 pub trait ReactiveStep<A, E> {
+    /// Owned state threaded through each reactive step.
     type State;
 
+    /// Construct the initial state.
     fn init(&self) -> Self::State;
+    /// Process one input; return a `Reaction`.
     fn step(&mut self, state: Self::State, input: A) -> Reaction<Self::State, E>;
+    /// Finalise state after the last item.
     fn complete(&mut self, state: Self::State) -> Self::State;
+    /// Called when the source emits an error; allows graceful state recovery.
     fn on_error(&mut self, state: Self::State, err: E) -> Self::State;
 }
 

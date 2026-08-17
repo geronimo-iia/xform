@@ -1,3 +1,4 @@
+//! Composite BT nodes: `Sequence`, `Selector`, `Parallel`.
 use crate::node::{DynNode, Node, Outcome, ParallelPolicy};
 
 /// Sequence node: tick children left-to-right; abort on first `Failure`.
@@ -13,6 +14,7 @@ pub struct Sequence<Stim, S> {
 }
 
 impl<Stim, S> Sequence<Stim, S> {
+    /// Construct a `Sequence` from a list of children; ticked left-to-right each step.
     pub fn new(children: Vec<Box<dyn DynNode<Stim, S>>>) -> Self {
         Sequence { children, current: 0 }
     }
@@ -76,6 +78,7 @@ pub struct Selector<Stim, S> {
 }
 
 impl<Stim, S> Selector<Stim, S> {
+    /// Construct a `Selector` from a list of children; the first to succeed wins.
     pub fn new(children: Vec<Box<dyn DynNode<Stim, S>>>) -> Self {
         Selector { children, current: 0 }
     }
@@ -136,6 +139,7 @@ pub struct Parallel<Stim, S> {
 }
 
 impl<Stim, S> Parallel<Stim, S> {
+    /// Construct a `Parallel` node; `policy` controls how child outcomes are merged.
     pub fn new(children: Vec<Box<dyn DynNode<Stim, S>>>, policy: ParallelPolicy) -> Self {
         Parallel { children, policy }
     }

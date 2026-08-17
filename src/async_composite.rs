@@ -1,3 +1,4 @@
+//! Async composite BT nodes: `AsyncSequence`, `AsyncSelector`, `AsyncParallel`, `ConcurrentAsyncParallel`.
 use crate::async_node::{AsyncNode, DynAsyncNode};
 use crate::node::{Outcome, ParallelPolicy};
 use futures_util::future::join_all;
@@ -9,6 +10,7 @@ pub struct AsyncSequence<Stim: Send, S: Send> {
 }
 
 impl<Stim: Send, S: Send> AsyncSequence<Stim, S> {
+    /// Construct an `AsyncSequence` from a list of children.
     pub fn new(children: Vec<Box<dyn DynAsyncNode<Stim, S>>>) -> Self {
         AsyncSequence { children, current: 0 }
     }
@@ -73,6 +75,7 @@ pub struct AsyncSelector<Stim: Send, S: Send> {
 }
 
 impl<Stim: Send, S: Send> AsyncSelector<Stim, S> {
+    /// Construct an `AsyncSelector` from a list of children.
     pub fn new(children: Vec<Box<dyn DynAsyncNode<Stim, S>>>) -> Self {
         AsyncSelector { children, current: 0 }
     }
@@ -142,6 +145,7 @@ pub struct AsyncParallel<Stim: Send, S: Send> {
 }
 
 impl<Stim: Send, S: Send> AsyncParallel<Stim, S> {
+    /// Construct an `AsyncParallel` node with the given children and merge policy.
     pub fn new(children: Vec<Box<dyn DynAsyncNode<Stim, S>>>, policy: ParallelPolicy) -> Self {
         AsyncParallel { children, policy }
     }
@@ -228,6 +232,7 @@ pub struct ConcurrentAsyncParallel<Stim: Send, S: Send> {
 }
 
 impl<Stim: Send, S: Send> ConcurrentAsyncParallel<Stim, S> {
+    /// Construct a `ConcurrentAsyncParallel` node with the given children and merge policy.
     pub fn new(children: Vec<Box<dyn DynAsyncNode<Stim, S>>>, policy: ParallelPolicy) -> Self {
         ConcurrentAsyncParallel { children, policy }
     }
