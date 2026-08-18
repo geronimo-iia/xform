@@ -41,6 +41,18 @@ Trait design changes (new variants, changed signatures) require updating the des
 - `cargo clippy` warnings are treated as errors in CI
 - Keep PRs small — large diffs are hard to review correctly
 
+## Pre-Release Checklist
+
+Before tagging a release:
+
+- [ ] All tests pass: `cargo test --all-features`
+- [ ] Formatted: `cargo fmt --check`
+- [ ] No lint issues: `RUSTFLAGS="-D warnings" cargo clippy --all-targets`
+- [ ] Supply chain clean: `cargo deny check`
+- [ ] Dry-run publish succeeds: `cargo publish --dry-run`
+- [ ] `CHANGELOG.md` entry written and `[Unreleased]` section cleared
+- [ ] Version bumped in `Cargo.toml`
+
 ## Reporting issues
 
 Include: Rust version (`rustc --version`), minimal reproduction, expected vs actual behaviour.
