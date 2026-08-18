@@ -527,7 +527,7 @@ fn sequence_propagates_interrupted() {
         Sequence::new(vec![Box::new(InterruptOnSecondTick { ticked: false })]);
     let s1 = seq.step((), 0);
     assert!(s1.is_running());
-    let s2 = seq.step(s1.take_state(), 0);
+    let s2 = seq.step((), 0);
     assert!(s2.is_interrupted());
 }
 
@@ -537,7 +537,7 @@ fn selector_propagates_interrupted() {
         Selector::new(vec![Box::new(InterruptOnSecondTick { ticked: false })]);
     let s1 = sel.step((), 0);
     assert!(s1.is_running());
-    let s2 = sel.step(s1.take_state(), 0);
+    let s2 = sel.step((), 0);
     assert!(s2.is_interrupted());
 }
 
