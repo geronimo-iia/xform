@@ -42,6 +42,12 @@ pub struct SimpleScheduler<S, O> {
     queue: std::collections::VecDeque<(S, YieldToken, Cont<S, O>)>,
 }
 
+impl<S, O> Default for SimpleScheduler<S, O> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl<S, O> SimpleScheduler<S, O> {
     /// Create an empty scheduler.
     pub fn new() -> Self {

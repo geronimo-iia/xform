@@ -423,9 +423,7 @@ async fn tokio_channel_driver_run() {
 struct AlwaysSucceedNode;
 impl Node<i32> for AlwaysSucceedNode {
     type State = ();
-    fn init(&self) -> () {
-        ()
-    }
+    fn init(&self) {}
     fn step(&mut self, s: (), _: i32) -> Outcome<()> {
         Outcome::Success(s)
     }
@@ -434,9 +432,7 @@ impl Node<i32> for AlwaysSucceedNode {
 struct AlwaysFailNode;
 impl Node<i32> for AlwaysFailNode {
     type State = ();
-    fn init(&self) -> () {
-        ()
-    }
+    fn init(&self) {}
     fn step(&mut self, s: (), _: i32) -> Outcome<()> {
         Outcome::Failure(s)
     }
@@ -456,13 +452,13 @@ impl Node<i32> for ImmediateSuccessCounter {
 #[test]
 fn inverter_flips_success_to_failure() {
     let mut inv = Inverter::new(AlwaysSucceedNode);
-    assert!(inv.step(inv.init(), 0).is_failure());
+    assert!(inv.step((), 0).is_failure());
 }
 
 #[test]
 fn inverter_flips_failure_to_success() {
     let mut inv = Inverter::new(AlwaysFailNode);
-    assert!(inv.step(inv.init(), 0).is_success());
+    assert!(inv.step((), 0).is_success());
 }
 
 #[test]
@@ -502,7 +498,7 @@ fn node_map_state_adapts_parallel_into_sequence() {
         |_s: ()| vec![(), ()], // () -> Vec<()>
         |_v: Vec<()>| (),      // Vec<()> -> ()
     );
-    let out = adapted.step(adapted.init(), 5);
+    let out = adapted.step((), 5);
     assert!(out.is_success());
 }
 
@@ -514,9 +510,7 @@ struct InterruptOnSecondTick {
 
 impl Node<i32> for InterruptOnSecondTick {
     type State = ();
-    fn init(&self) -> () {
-        ()
-    }
+    fn init(&self) {}
     fn step(&mut self, s: (), _: i32) -> Outcome<()> {
         if self.ticked {
             Outcome::Interrupted(s)
@@ -531,8 +525,7 @@ impl Node<i32> for InterruptOnSecondTick {
 fn sequence_propagates_interrupted() {
     let mut seq: Sequence<i32, ()> =
         Sequence::new(vec![Box::new(InterruptOnSecondTick { ticked: false })]);
-    let s0 = seq.init();
-    let s1 = seq.step(s0, 0);
+    let s1 = seq.step((), 0);
     assert!(s1.is_running());
     let s2 = seq.step(s1.take_state(), 0);
     assert!(s2.is_interrupted());
@@ -542,8 +535,7 @@ fn sequence_propagates_interrupted() {
 fn selector_propagates_interrupted() {
     let mut sel: Selector<i32, ()> =
         Selector::new(vec![Box::new(InterruptOnSecondTick { ticked: false })]);
-    let s0 = sel.init();
-    let s1 = sel.step(s0, 0);
+    let s1 = sel.step((), 0);
     assert!(s1.is_running());
     let s2 = sel.step(s1.take_state(), 0);
     assert!(s2.is_interrupted());
@@ -568,9 +560,8 @@ fn parallel_propagates_interrupted() {
 #[test]
 fn inverter_passes_interrupted_through() {
     let mut inv = Inverter::new(InterruptOnSecondTick { ticked: false });
-    let s0 = inv.init();
-    let _ = inv.step(s0, 0); // tick 1: Running
-    let s2 = inv.step(inv.init(), 0); // tick 2: Interrupted (not flipped)
+    inv.step((), 0); // tick 1: Running
+    let s2 = inv.step((), 0); // tick 2: Interrupted (not flipped)
     assert!(s2.is_interrupted());
 }
 
@@ -1310,7 +1301,7 @@ mod scheduler_tests {
     fn scheduler_does_not_run_not_ready_item() {
         let mut sched: SimpleScheduler<i32, i32> = SimpleScheduler::new();
         let (token, _handle) = YieldToken::new();
-        sched.enqueue(42, token, |s| UnitResult::Silent(s));
+        sched.enqueue(42, token, UnitResult::Silent);
         let results = sched.tick();
         assert!(results.is_empty());
         assert!(!sched.is_empty());
