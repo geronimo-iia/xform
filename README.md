@@ -18,7 +18,7 @@ Composable transformation primitives for Rust: transducers, behavior trees, and 
 
 Connecting stream transducers, reactive streams, and behavior trees has well-established roots in **Mealy coalgebras** and **Arrowized FRP / Monadic Stream Functions** (e.g., Haskell's `dunai` / `bearriver`). `xform` brings that Mealy-style unification to **Rust's move-semantic owned-state model** — with GAT static fusion, native RPITIT async parity, `#![no_std]` + `alloc` support, and zero blackboard or ECS coupling.
 
-- **Where `xform` shines:** deterministic **10–30 node control & robotics loops**, embedded state machines, and **typed async AI/tool agent loops** where raw stream conditioning (`Filter`/`Scan`/`Dedupe`/`Debounce`) fuses directly into a behavior tree (`BtReducer`) with checkpointable owned state and guard preemption.
+- **Where `xform` should shines:** deterministic **10–30 node control & robotics loops**, embedded state machines, and **typed async AI/tool agent loops** where raw stream conditioning (`Filter`/`Scan`/`Dedupe`/`Debounce`) fuses directly into a behavior tree (`BtReducer`) with checkpointable owned state and guard preemption.
 - **When another tool fits better:** for **100+ node designer-edited game AI trees** with live visual editors and runtime XML/RON reloading, dynamic-blackboard engines such as `BehaviorTree.CPP` or `bonsai-bt` are more ergonomic than threading a single typed `State` struct across deep heterogeneous subtrees.
 
 ## Status
