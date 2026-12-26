@@ -1,4 +1,4 @@
-//! Composite BT nodes: `Sequence`, `Selector`, `Parallel`.
+//! Composite BT nodes: `Sequence`, `Selector`, `ReactiveSequence`, `ReactiveSelector`, `Parallel`.
 use crate::node::{DynNode, Node, Outcome, ParallelPolicy};
 
 /// Sequence node: tick children left-to-right; abort on first `Failure`.
@@ -127,6 +127,190 @@ impl<Stim: Clone, S: Default> Node<Stim> for Selector<Stim, S> {
 
     fn reset(&mut self) {
         self.current = 0;
+        for child in &mut self.children {
+            child.dyn_reset();
+        }
+    }
+
+    fn interrupt(&mut self) {
+        for child in &mut self.children {
+            child.dyn_interrupt();
+        }
+    }
+}
+
+/// Reactive sequence node: re-ticks children from index `0` on **every** tick.
+///
+/// Unlike [`Sequence`] (which resumes at `self.current`), `ReactiveSequence` continuously
+/// re-evaluates earlier guards on every tick:
+/// - If child `idx` returns `Success`, evaluation advances to `idx + 1`.
+/// - If child `idx` returns `Running` while a later child `prev > idx` was previously `Running`,
+///   `ReactiveSequence` calls `dyn_interrupt()` and `dyn_reset()` on `children[prev]`.
+/// - If child `idx` returns `Failure` while a different child `prev != idx` was previously
+///   `Running`, `ReactiveSequence` calls `dyn_interrupt()` and `dyn_reset()` on `children[prev]`
+///   before returning `Failure`.
+pub struct ReactiveSequence<Stim, S> {
+    children: Vec<Box<dyn DynNode<Stim, S>>>,
+    running_child: Option<usize>,
+}
+
+impl<Stim, S> ReactiveSequence<Stim, S> {
+    /// Construct a `ReactiveSequence` from a list of children re-evaluated from index `0` each tick.
+    #[must_use]
+    pub fn new(children: Vec<Box<dyn DynNode<Stim, S>>>) -> Self {
+        Self {
+            children,
+            running_child: None,
+        }
+    }
+}
+
+impl<Stim: Clone, S: Default> Node<Stim> for ReactiveSequence<Stim, S> {
+    type State = S;
+
+    fn init(&self) -> S {
+        S::default()
+    }
+
+    fn step(&mut self, state: S, input: Stim) -> Outcome<S> {
+        let mut s = state;
+        for idx in 0..self.children.len() {
+            match self.children[idx].dyn_step(s, input.clone()) {
+                Outcome::Success(s2) => {
+                    s = s2;
+                }
+                Outcome::Running(s2) => {
+                    if let Some(prev) = self.running_child
+                        && prev > idx
+                    {
+                        self.children[prev].dyn_interrupt();
+                        self.children[prev].dyn_reset();
+                    }
+                    self.running_child = Some(idx);
+                    return Outcome::Running(s2);
+                }
+                Outcome::Failure(s2) => {
+                    if let Some(prev) = self.running_child
+                        && prev != idx
+                    {
+                        self.children[prev].dyn_interrupt();
+                        self.children[prev].dyn_reset();
+                    }
+                    self.running_child = None;
+                    return Outcome::Failure(s2);
+                }
+                Outcome::Interrupted(s2) => {
+                    if let Some(prev) = self.running_child
+                        && prev != idx
+                    {
+                        self.children[prev].dyn_interrupt();
+                    }
+                    self.running_child = None;
+                    for child in &mut self.children {
+                        child.dyn_reset();
+                    }
+                    return Outcome::Interrupted(s2);
+                }
+            }
+        }
+        self.running_child = None;
+        Outcome::Success(s)
+    }
+
+    fn reset(&mut self) {
+        self.running_child = None;
+        for child in &mut self.children {
+            child.dyn_reset();
+        }
+    }
+
+    fn interrupt(&mut self) {
+        for child in &mut self.children {
+            child.dyn_interrupt();
+        }
+    }
+}
+
+/// Reactive selector node: re-ticks higher-priority children from index `0` on **every** tick.
+///
+/// Unlike [`Selector`] (which resumes at `self.current`), `ReactiveSelector` continuously
+/// re-evaluates higher-priority branches on every tick:
+/// - If child `idx` returns `Failure`, evaluation advances to `idx + 1`.
+/// - If child `idx` returns `Running` while a lower-priority child `prev > idx` was previously
+///   `Running`, `ReactiveSelector` calls `dyn_interrupt()` and `dyn_reset()` on `children[prev]`.
+/// - If child `idx` returns `Success` while a different child `prev != idx` was previously
+///   `Running`, `ReactiveSelector` calls `dyn_interrupt()` and `dyn_reset()` on `children[prev]`
+///   before returning `Success`.
+pub struct ReactiveSelector<Stim, S> {
+    children: Vec<Box<dyn DynNode<Stim, S>>>,
+    running_child: Option<usize>,
+}
+
+impl<Stim, S> ReactiveSelector<Stim, S> {
+    /// Construct a `ReactiveSelector` from a list of priority-ordered children.
+    #[must_use]
+    pub fn new(children: Vec<Box<dyn DynNode<Stim, S>>>) -> Self {
+        Self {
+            children,
+            running_child: None,
+        }
+    }
+}
+
+impl<Stim: Clone, S: Default> Node<Stim> for ReactiveSelector<Stim, S> {
+    type State = S;
+
+    fn init(&self) -> S {
+        S::default()
+    }
+
+    fn step(&mut self, state: S, input: Stim) -> Outcome<S> {
+        let mut s = state;
+        for idx in 0..self.children.len() {
+            match self.children[idx].dyn_step(s, input.clone()) {
+                Outcome::Failure(s2) => {
+                    s = s2;
+                }
+                Outcome::Running(s2) => {
+                    if let Some(prev) = self.running_child
+                        && prev > idx
+                    {
+                        self.children[prev].dyn_interrupt();
+                        self.children[prev].dyn_reset();
+                    }
+                    self.running_child = Some(idx);
+                    return Outcome::Running(s2);
+                }
+                Outcome::Success(s2) => {
+                    if let Some(prev) = self.running_child
+                        && prev != idx
+                    {
+                        self.children[prev].dyn_interrupt();
+                        self.children[prev].dyn_reset();
+                    }
+                    self.running_child = None;
+                    return Outcome::Success(s2);
+                }
+                Outcome::Interrupted(s2) => {
+                    if let Some(prev) = self.running_child
+                        && prev != idx
+                    {
+                        self.children[prev].dyn_interrupt();
+                    }
+                    self.running_child = None;
+                    for child in &mut self.children {
+                        child.dyn_reset();
+                    }
+                    return Outcome::Interrupted(s2);
+                }
+            }
+        }
+        self.running_child = None;
+        Outcome::Failure(s)
+    }
+
+    fn reset(&mut self) {
+        self.running_child = None;
         for child in &mut self.children {
             child.dyn_reset();
         }

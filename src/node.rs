@@ -139,6 +139,11 @@ impl<F, S> Condition<F, S> {
             _state: PhantomData,
         }
     }
+
+    /// Consume this `Condition` and return the underlying predicate closure.
+    pub(crate) fn into_predicate(self) -> F {
+        self.pred
+    }
 }
 
 /// Construct a state-polymorphic [`Condition`] leaf node from a predicate closure.

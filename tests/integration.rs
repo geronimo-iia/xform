@@ -1717,3 +1717,723 @@ fn state_polymorphic_leaf_nodes_work_in_typed_composites() {
     ]);
     assert_eq!(sel.step(1, 5), Outcome::Success(6));
 }
+
+// ---- Phase 1 tests: Core BTs, Bridges & Built-in Sinks ----
+
+mod phase1_tests {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    use xform::reactive::{Reaction, ReactiveStep, reactive_transduce};
+    use xform::{
+        AlwaysFail, AlwaysSucceed, BtDrivePolicy, BtReactive, BtReducer, Collect, Condition, Count,
+        Filter, First, Fold, ForEach, ForceFailure, ForceSuccess, Guard, IfThenElse, Last, Map,
+        Node, Outcome, ReactiveSelector, ReactiveSequence, Reducer, Repeat, RepeatUntil,
+        RepeatWhile, Retry, Sequence, Step, Transducer, TransducerExt, UnitError, UnitResult,
+        UnitStep, Wait, YieldToken, action, condition, transduce,
+    };
+
+    /// Test helper tracking ticks, interrupts, and resets on a multi-tick task.
+    struct TrackedTask {
+        ticks_needed: usize,
+        elapsed: usize,
+        fail_on_complete: bool,
+        interrupts: Rc<Cell<usize>>,
+        resets: Rc<Cell<usize>>,
+        ticks: Rc<Cell<usize>>,
+    }
+
+    impl TrackedTask {
+        fn new(
+            ticks_needed: usize,
+            interrupts: Rc<Cell<usize>>,
+            resets: Rc<Cell<usize>>,
+            ticks: Rc<Cell<usize>>,
+        ) -> Self {
+            Self {
+                ticks_needed,
+                elapsed: 0,
+                fail_on_complete: false,
+                interrupts,
+                resets,
+                ticks,
+            }
+        }
+    }
+
+    impl Node<i32> for TrackedTask {
+        type State = i32;
+
+        fn init(&self) -> i32 {
+            0
+        }
+
+        fn step(&mut self, state: i32, input: i32) -> Outcome<i32> {
+            self.ticks.set(self.ticks.get() + 1);
+            self.elapsed += 1;
+            if self.elapsed < self.ticks_needed {
+                Outcome::Running(state + input)
+            } else {
+                self.elapsed = 0;
+                if self.fail_on_complete {
+                    Outcome::Failure(state + input)
+                } else {
+                    Outcome::Success(state + input)
+                }
+            }
+        }
+
+        fn reset(&mut self) {
+            self.elapsed = 0;
+            self.resets.set(self.resets.get() + 1);
+        }
+
+        fn interrupt(&mut self) {
+            self.interrupts.set(self.interrupts.get() + 1);
+        }
+    }
+
+    struct InterruptOnce {
+        done: bool,
+    }
+
+    impl Node<i32> for InterruptOnce {
+        type State = i32;
+
+        fn init(&self) -> i32 {
+            0
+        }
+
+        fn step(&mut self, state: i32, _input: i32) -> Outcome<i32> {
+            if self.done {
+                Outcome::Interrupted(state)
+            } else {
+                self.done = true;
+                Outcome::Running(state)
+            }
+        }
+
+        fn reset(&mut self) {
+            self.done = false;
+        }
+    }
+
+    // ---- Task 1: ForceSuccess / ForceFailure ----
+
+    #[test]
+    fn force_success_and_force_failure_preserve_running_and_interrupted() {
+        let mut fs_fail = ForceSuccess::new(AlwaysFail::<i32>::new());
+        assert_eq!(fs_fail.step(7, 0), Outcome::Success(7));
+
+        let mut fs_ok = ForceSuccess::new(AlwaysSucceed::<i32>::new());
+        assert_eq!(fs_ok.step(7, 0), Outcome::Success(7));
+
+        let mut fs_int = ForceSuccess::new(InterruptOnce { done: false });
+        assert_eq!(fs_int.step(1, 0), Outcome::Running(1));
+        assert_eq!(fs_int.step(1, 0), Outcome::Interrupted(1));
+
+        let mut ff_ok = ForceFailure::new(AlwaysSucceed::<i32>::new());
+        assert_eq!(ff_ok.step(9, 0), Outcome::Failure(9));
+
+        let mut ff_fail = ForceFailure::new(AlwaysFail::<i32>::new());
+        assert_eq!(ff_fail.step(9, 0), Outcome::Failure(9));
+
+        let mut ff_int = ForceFailure::new(InterruptOnce { done: false });
+        assert_eq!(ff_int.step(2, 0), Outcome::Running(2));
+        assert_eq!(ff_int.step(2, 0), Outcome::Interrupted(2));
+    }
+
+    // ---- Task 2: ReactiveSequence & ReactiveSelector ----
+
+    #[test]
+    fn reactive_sequence_preempts_running_child_on_guard_failure() {
+        let interrupts = Rc::new(Cell::new(0));
+        let resets = Rc::new(Cell::new(0));
+        let ticks = Rc::new(Cell::new(0));
+
+        // Guard succeeds when input > 0; child 1 needs 3 ticks to complete.
+        let mut rseq: ReactiveSequence<i32, i32> = ReactiveSequence::new(vec![
+            Box::new(condition(|x: &i32| *x > 0)),
+            Box::new(TrackedTask::new(
+                3,
+                Rc::clone(&interrupts),
+                Rc::clone(&resets),
+                Rc::clone(&ticks),
+            )),
+        ]);
+
+        // Tick 1: guard succeeds, task returns Running (1/3)
+        assert_eq!(rseq.step(0, 10), Outcome::Running(10));
+        assert_eq!(ticks.get(), 1);
+        assert_eq!(interrupts.get(), 0);
+        assert_eq!(resets.get(), 0);
+
+        // Tick 2: guard still succeeds, task continues Running (2/3) — NOT preempted
+        assert_eq!(rseq.step(10, 10), Outcome::Running(20));
+        assert_eq!(ticks.get(), 2);
+        assert_eq!(interrupts.get(), 0);
+        assert_eq!(resets.get(), 0);
+
+        // Tick 3: guard fails (input <= 0) -> preempts task (interrupt + reset)
+        assert_eq!(rseq.step(20, -1), Outcome::Failure(20));
+        assert_eq!(ticks.get(), 2);
+        assert_eq!(interrupts.get(), 1);
+        assert_eq!(resets.get(), 1);
+
+        // Tick 4..6: guard passes again -> task starts fresh from tick 0/3
+        assert_eq!(rseq.step(0, 1), Outcome::Running(1));
+        assert_eq!(rseq.step(1, 1), Outcome::Running(2));
+        assert_eq!(rseq.step(2, 1), Outcome::Success(3));
+    }
+
+    #[test]
+    fn reactive_sequence_preempts_later_running_child_when_earlier_becomes_running() {
+        let interrupts = Rc::new(Cell::new(0));
+        let resets = Rc::new(Cell::new(0));
+        let ticks = Rc::new(Cell::new(0));
+
+        // Child 0: Succeeds when input == 1, Running when input == 2.
+        let child0 = action(|s: i32, x: i32| {
+            if x == 1 {
+                Outcome::Success(s)
+            } else {
+                Outcome::Running(s)
+            }
+        });
+
+        let mut rseq: ReactiveSequence<i32, i32> = ReactiveSequence::new(vec![
+            Box::new(child0),
+            Box::new(TrackedTask::new(
+                3,
+                Rc::clone(&interrupts),
+                Rc::clone(&resets),
+                Rc::clone(&ticks),
+            )),
+        ]);
+
+        // Tick 1: child 0 succeeds, child 1 runs (1/3)
+        assert_eq!(rseq.step(0, 1), Outcome::Running(1));
+        // Tick 2: child 0 returns Running -> preempts child 1
+        assert_eq!(rseq.step(1, 2), Outcome::Running(1));
+        assert_eq!(interrupts.get(), 1);
+        assert_eq!(resets.get(), 1);
+    }
+
+    #[test]
+    fn reactive_selector_preempts_lower_priority_branch_on_higher_priority_activation() {
+        let interrupts = Rc::new(Cell::new(0));
+        let resets = Rc::new(Cell::new(0));
+        let ticks = Rc::new(Cell::new(0));
+
+        // High-priority branch fires when input == 99; low-priority branch takes 3 ticks.
+        let mut rsel: ReactiveSelector<i32, i32> = ReactiveSelector::new(vec![
+            Box::new(condition(|x: &i32| *x == 99)),
+            Box::new(TrackedTask::new(
+                3,
+                Rc::clone(&interrupts),
+                Rc::clone(&resets),
+                Rc::clone(&ticks),
+            )),
+        ]);
+
+        // Tick 1: high priority fails -> low priority runs (1/3)
+        assert_eq!(rsel.step(0, 1), Outcome::Running(1));
+        assert_eq!(interrupts.get(), 0);
+        assert_eq!(resets.get(), 0);
+
+        // Tick 2: high priority succeeds -> preempts low priority
+        assert_eq!(rsel.step(1, 99), Outcome::Success(1));
+        assert_eq!(interrupts.get(), 1);
+        assert_eq!(resets.get(), 1);
+
+        // Tick 3: high priority returns Running -> also preempts lower priority when active
+        let interrupts2 = Rc::new(Cell::new(0));
+        let resets2 = Rc::new(Cell::new(0));
+        let ticks2 = Rc::new(Cell::new(0));
+        let mut rsel2: ReactiveSelector<i32, i32> = ReactiveSelector::new(vec![
+            Box::new(action(|s: i32, x: i32| {
+                if x == 50 {
+                    Outcome::Running(s + 50)
+                } else {
+                    Outcome::Failure(s)
+                }
+            })),
+            Box::new(TrackedTask::new(
+                3,
+                Rc::clone(&interrupts2),
+                Rc::clone(&resets2),
+                Rc::clone(&ticks2),
+            )),
+        ]);
+
+        assert_eq!(rsel2.step(0, 1), Outcome::Running(1));
+        assert_eq!(rsel2.step(1, 50), Outcome::Running(51));
+        assert_eq!(interrupts2.get(), 1);
+        assert_eq!(resets2.get(), 1);
+    }
+
+    // ---- Task 3: Repeat, Retry, RepeatWhile, RepeatUntil ----
+
+    #[test]
+    fn repeat_times_and_forever() {
+        let mut rep0 = Repeat::times(AlwaysSucceed::<i32>::new(), 0);
+        assert_eq!(rep0.step(5, 0), Outcome::Success(5));
+
+        let mut rep2 = Repeat::times(action(|s: i32, x: i32| Outcome::Success(s + x)), 2);
+        assert_eq!(rep2.step(0, 3), Outcome::Running(3));
+        assert_eq!(rep2.step(3, 4), Outcome::Success(7));
+
+        let mut rep_inf = Repeat::forever(action(|s: i32, x: i32| {
+            if x < 0 {
+                Outcome::Failure(s)
+            } else {
+                Outcome::Success(s + x)
+            }
+        }));
+        assert_eq!(rep_inf.step(0, 1), Outcome::Running(1));
+        assert_eq!(rep_inf.step(1, 2), Outcome::Running(3));
+        assert_eq!(rep_inf.step(3, -1), Outcome::Failure(3));
+    }
+
+    #[test]
+    fn retry_times_resets_inner_and_returns_running_between_attempts() {
+        let resets = Rc::new(Cell::new(0));
+        let interrupts = Rc::new(Cell::new(0));
+        let ticks = Rc::new(Cell::new(0));
+
+        let mut task = TrackedTask::new(
+            1,
+            Rc::clone(&interrupts),
+            Rc::clone(&resets),
+            Rc::clone(&ticks),
+        );
+        task.fail_on_complete = true;
+
+        let mut retry = Retry::times(task, 3);
+        // Attempt 1 fails -> reset + Running
+        assert_eq!(retry.step(0, 1), Outcome::Running(1));
+        assert_eq!(resets.get(), 1);
+        // Attempt 2 fails -> reset + Running
+        assert_eq!(retry.step(1, 1), Outcome::Running(2));
+        assert_eq!(resets.get(), 2);
+        // Attempt 3 fails -> exhausted -> reset + Failure
+        assert_eq!(retry.step(2, 1), Outcome::Failure(3));
+        assert_eq!(resets.get(), 3);
+
+        // Retry::times(inner, 0) fails immediately.
+        let mut retry0 = Retry::times(AlwaysSucceed::<i32>::new(), 0);
+        assert_eq!(retry0.step(42, 0), Outcome::Failure(42));
+    }
+
+    #[test]
+    fn retry_until_success_keeps_retrying_until_inner_succeeds() {
+        let mut retry = Retry::until_success(action(|s: i32, x: i32| {
+            if s + x >= 10 {
+                Outcome::Success(s + x)
+            } else {
+                Outcome::Failure(s + x)
+            }
+        }));
+
+        assert_eq!(retry.step(0, 4), Outcome::Running(4));
+        assert_eq!(retry.step(4, 4), Outcome::Running(8));
+        assert_eq!(retry.step(8, 4), Outcome::Success(12));
+    }
+
+    #[test]
+    fn repeat_while_and_repeat_until_tick_per_iteration() {
+        // RepeatWhile: increment state while state < 3 (condition checks state via Action).
+        let cond_lt_3 = action(|s: i32, _x: i32| {
+            if s < 3 {
+                Outcome::Success(s)
+            } else {
+                Outcome::Failure(s)
+            }
+        });
+        let inc = action(|s: i32, x: i32| Outcome::Success(s + x));
+        let mut rw = RepeatWhile::new(cond_lt_3, inc);
+
+        assert_eq!(rw.step(0, 1), Outcome::Running(1));
+        assert_eq!(rw.step(1, 1), Outcome::Running(2));
+        assert_eq!(rw.step(2, 1), Outcome::Running(3));
+        // Condition now fails -> loop completes with Success(3)
+        assert_eq!(rw.step(3, 1), Outcome::Success(3));
+
+        // RepeatWhile with multi-tick body resumes body without re-ticking condition.
+        let cond_checks = Rc::new(Cell::new(0));
+        let cc = Rc::clone(&cond_checks);
+        let cond_multi = action(move |s: i32, _x: i32| {
+            cc.set(cc.get() + 1);
+            if s < 1 {
+                Outcome::Success(s)
+            } else {
+                Outcome::Failure(s)
+            }
+        });
+        let body_multi = Sequence::new(vec![
+            Box::new(Wait::<i32>::new(1)),
+            Box::new(action(|s: i32, _x: i32| Outcome::Success(s + 1))),
+        ]);
+        let mut rw_multi = RepeatWhile::new(cond_multi, body_multi);
+        assert_eq!(rw_multi.step(0, 0), Outcome::Running(0)); // cond check #1, Wait Running
+        assert_eq!(cond_checks.get(), 1);
+        assert_eq!(rw_multi.step(0, 0), Outcome::Running(1)); // resumed body directly, completed iteration
+        assert_eq!(cond_checks.get(), 1);
+        assert_eq!(rw_multi.step(1, 0), Outcome::Success(1)); // cond check #2 -> fails -> done
+        assert_eq!(cond_checks.get(), 2);
+
+        // RepeatUntil: keep adding until state >= 6.
+        let cond_ge_6 = action(|s: i32, _x: i32| {
+            if s >= 6 {
+                Outcome::Success(s)
+            } else {
+                Outcome::Failure(s)
+            }
+        });
+        let add2 = action(|s: i32, _x: i32| Outcome::Success(s + 2));
+        let mut ru = RepeatUntil::new(cond_ge_6, add2);
+
+        assert_eq!(ru.step(0, 0), Outcome::Running(2));
+        assert_eq!(ru.step(2, 0), Outcome::Running(4));
+        assert_eq!(ru.step(4, 0), Outcome::Running(6));
+        assert_eq!(ru.step(6, 0), Outcome::Success(6));
+
+        // Propagates Interrupted from body.
+        let mut rw_int =
+            RepeatWhile::new(AlwaysSucceed::<i32>::new(), InterruptOnce { done: false });
+        assert_eq!(rw_int.step(0, 0), Outcome::Running(0));
+        assert_eq!(rw_int.step(0, 0), Outcome::Interrupted(0));
+    }
+
+    // ---- Task 4: IfThenElse & Guard ----
+
+    #[test]
+    fn if_then_else_tracks_active_branch_and_does_not_fall_through_on_then_failure() {
+        let cond_checks = Rc::new(Cell::new(0));
+        let cc = Rc::clone(&cond_checks);
+
+        let cond = action(move |s: i32, x: i32| {
+            cc.set(cc.get() + 1);
+            if x > 0 {
+                Outcome::Success(s)
+            } else {
+                Outcome::Failure(s)
+            }
+        });
+        let then_branch = Sequence::new(vec![
+            Box::new(Wait::<i32>::new(1)),
+            Box::new(action(|s: i32, _x: i32| Outcome::Success(s + 10))),
+        ]);
+        let else_branch = action(|s: i32, _x: i32| Outcome::Success(s - 10));
+
+        let mut ite = IfThenElse::new(cond, then_branch, else_branch);
+
+        // Tick 1: x=1 -> cond succeeds, then_branch starts Running
+        assert_eq!(ite.step(0, 1), Outcome::Running(0));
+        assert_eq!(cond_checks.get(), 1);
+        // Tick 2: even though x=-5, active Then branch resumes without re-checking cond!
+        assert_eq!(ite.step(0, -5), Outcome::Success(10));
+        assert_eq!(cond_checks.get(), 1);
+        // Tick 3: back to Idle; x=-5 -> cond fails -> else_branch runs
+        assert_eq!(ite.step(10, -5), Outcome::Success(0));
+        assert_eq!(cond_checks.get(), 2);
+
+        // If then_branch fails, IfThenElse returns Failure (does NOT run else_branch).
+        let else_ran = Rc::new(Cell::new(false));
+        let er = Rc::clone(&else_ran);
+        let mut ite_fail = IfThenElse::new(
+            AlwaysSucceed::<i32>::new(),
+            AlwaysFail::<i32>::new(),
+            action(move |s: i32, _x: i32| {
+                er.set(true);
+                Outcome::Success(s)
+            }),
+        );
+        assert_eq!(ite_fail.step(0, 0), Outcome::Failure(0));
+        assert!(!else_ran.get());
+    }
+
+    #[test]
+    fn guard_preempts_running_body_when_condition_flips_to_failure() {
+        let interrupts = Rc::new(Cell::new(0));
+        let resets = Rc::new(Cell::new(0));
+        let ticks = Rc::new(Cell::new(0));
+
+        let mut guard = Guard::new(
+            condition(|x: &i32| *x > 0),
+            TrackedTask::new(
+                3,
+                Rc::clone(&interrupts),
+                Rc::clone(&resets),
+                Rc::clone(&ticks),
+            ),
+        );
+
+        // Tick 1: guard passes, body runs (1/3)
+        assert_eq!(guard.step(0, 5), Outcome::Running(5));
+        assert_eq!(interrupts.get(), 0);
+        assert_eq!(resets.get(), 0);
+
+        // Tick 2: guard flips to Failure -> interrupts and resets running body
+        assert_eq!(guard.step(5, -1), Outcome::Failure(5));
+        assert_eq!(interrupts.get(), 1);
+        assert_eq!(resets.get(), 1);
+
+        // Tick 3..5: guard passes again -> body runs 3 fresh ticks to Success
+        assert_eq!(guard.step(0, 2), Outcome::Running(2));
+        assert_eq!(guard.step(2, 2), Outcome::Running(4));
+        assert_eq!(guard.step(4, 2), Outcome::Success(6));
+    }
+
+    // ---- Task 5: Cross-Paradigm Unification Bridges ----
+
+    #[test]
+    fn map_then_filter_apply_bt_reducer_continuous_and_until_terminal() {
+        // Continuous: scale reading by 10, keep values >= 50, accumulate into BT state
+        // across resets.
+        let tree: Sequence<i32, i32> = Sequence::new(vec![
+            Box::new(Wait::<i32>::new(1)),
+            Box::new(action(|s: i32, x: i32| Outcome::Success(s + x))),
+        ]);
+
+        // Inputs: [2, 5, 6, 3, 7, 8]
+        // Map(*10): [20, 50, 60, 30, 70, 80]
+        // Filter(>=50): [50, 60, 70, 80]
+        // BT Sequence (Wait(1) then add):
+        //   50 -> Wait Running(0)
+        //   60 -> Wait Success, add 60 -> Success(60) -> reset!
+        //   70 -> Wait Running(60)
+        //   80 -> Wait Success, add 80 -> Success(140) -> reset!
+        let pipeline = Map(|x: i32| x * 10)
+            .then(Filter(|x: &i32| *x >= 50))
+            .apply(BtReducer::continuous(tree));
+        let final_state = transduce(pipeline, [2, 5, 6, 3, 7, 8]);
+        assert_eq!(final_state, 140);
+
+        // UntilTerminal stops on the first terminal outcome (60) and ignores 70, 80.
+        let tree2: Sequence<i32, i32> = Sequence::new(vec![
+            Box::new(Wait::<i32>::new(1)),
+            Box::new(action(|s: i32, x: i32| Outcome::Success(s + x))),
+        ]);
+        let pipeline2 = Map(|x: i32| x * 10)
+            .then(Filter(|x: &i32| *x >= 50))
+            .apply(BtReducer::until_terminal(tree2));
+        let stopped_state = transduce(pipeline2, [2, 5, 6, 3, 7, 8]);
+        assert_eq!(stopped_state, 60);
+    }
+
+    #[test]
+    fn bt_reactive_maps_failure_to_error_or_continues() {
+        // Node that succeeds on positive inputs and fails on negative inputs.
+        let make_node = || {
+            action(|s: i32, x: i32| {
+                if x < 0 {
+                    Outcome::Failure(s)
+                } else {
+                    Outcome::Success(s + x)
+                }
+            })
+        };
+
+        // Returning Some(err) emits Reaction::Error and stops reactive_transduce immediately.
+        let mut reactive_err =
+            BtReactive::new(make_node(), |s: &i32| Some(format!("failed at {s}")));
+        assert_eq!(reactive_err.step(0, 5), Reaction::Continue(5));
+        assert_eq!(
+            reactive_err.step(5, -1),
+            Reaction::Error(5, "failed at 5".to_string())
+        );
+
+        let result_stopped = reactive_transduce(
+            BtReactive::new(make_node(), |s: &i32| Some(*s)),
+            vec![Ok(10), Ok(20), Ok(-1), Ok(100)],
+        );
+        assert_eq!(result_stopped, 30);
+
+        // Returning None on Failure resets and continues under Continuous policy.
+        let result_continued = reactive_transduce(
+            BtReactive::with_policy(make_node(), BtDrivePolicy::Continuous, |_: &i32| {
+                None::<&'static str>
+            }),
+            vec![Ok(10), Ok(-1), Ok(5)],
+        );
+        assert_eq!(result_continued, 15);
+
+        // UntilTerminal stops on first Success.
+        let result_until = reactive_transduce(
+            BtReactive::until_terminal(make_node(), |_: &i32| None::<&'static str>),
+            vec![Ok(10), Ok(20), Ok(30)],
+        );
+        assert_eq!(result_until, 10);
+    }
+
+    #[test]
+    fn filter_and_condition_convert_zero_cost() {
+        let cond: Condition<_, i32> = Filter(|x: &i32| *x % 2 == 0).into_condition();
+        let mut seq: Sequence<i32, i32> = Sequence::new(vec![
+            Box::new(cond),
+            Box::new(action(|s: i32, x: i32| Outcome::Success(s + x))),
+        ]);
+        assert_eq!(seq.step(0, 3), Outcome::Failure(0));
+        assert_eq!(seq.step(0, 4), Outcome::Success(4));
+
+        // Round-trip Condition -> Filter
+        let filter = Condition::<_, i32>::new(|x: &i32| *x > 10).into_filter();
+        let collected = transduce(filter.apply(Collect::new()), [5, 12, 8, 20]);
+        assert_eq!(collected, vec![12, 20]);
+    }
+
+    #[test]
+    fn unit_step_lifts_into_transducer_node_and_reactive_step() {
+        // 1. As Transducer: covers Emit, FlatEmit, Silent, Yield, Done(Some), Fail.
+        let step_t = UnitStep::new(
+            || 0i32,
+            |s: i32, x: i32| -> UnitResult<i32, i32, UnitError> {
+                match x {
+                    0 => UnitResult::Silent(s),
+                    1 => {
+                        let (tok, _) = YieldToken::new();
+                        UnitResult::Yield(s, tok)
+                    }
+                    2 => UnitResult::FlatEmit(s + 2, vec![20, 21]),
+                    99 => UnitResult::Done(s, Some(999)),
+                    n if n < 0 => UnitResult::Fail(s, UnitError::new("negative")),
+                    n => UnitResult::Emit(s + n, n * 10),
+                }
+            },
+        );
+        let out = transduce(step_t.apply(Collect::new()), [0, 1, 3, 2, 99, 5]);
+        assert_eq!(out, vec![30, 20, 21, 999]);
+
+        // Fail terminates transducer early.
+        let step_fail = UnitStep::with_default(|s: i32, x: i32| -> UnitResult<i32, i32> {
+            if x < 0 {
+                UnitResult::Fail(s, UnitError::new("neg"))
+            } else {
+                UnitResult::Emit(s + 1, x)
+            }
+        });
+        let out_fail = transduce(step_fail.apply(Collect::new()), [1, 2, -1, 3]);
+        assert_eq!(out_fail, vec![1, 2]);
+
+        // 2. As Node: Emit/Done -> Success, Silent/Yield -> Running, Fail -> Failure.
+        let mut node = UnitStep::new(
+            || 0i32,
+            |s: i32, x: i32| -> UnitResult<i32, i32, &'static str> {
+                match x {
+                    0 => UnitResult::Silent(s + 1),
+                    1 => {
+                        let (tok, _) = YieldToken::new();
+                        UnitResult::Yield(s + 1, tok)
+                    }
+                    2 => UnitResult::Emit(s + 10, x),
+                    3 => UnitResult::Done(s + 100, None),
+                    _ => UnitResult::Fail(s, "bad"),
+                }
+            },
+        );
+        let s0 = Node::init(&node);
+        assert_eq!(Node::step(&mut node, s0, 0), Outcome::Running(1));
+        assert_eq!(Node::step(&mut node, 1, 1), Outcome::Running(2));
+        assert_eq!(Node::step(&mut node, 2, 2), Outcome::Success(12));
+        assert_eq!(Node::step(&mut node, 12, 3), Outcome::Success(112));
+        assert_eq!(Node::step(&mut node, 112, -1), Outcome::Failure(112));
+
+        // UnitStep also composes directly inside Sequence without manual disambiguation.
+        let mut seq: Sequence<i32, i32> = Sequence::new(vec![Box::new(node)]);
+        assert_eq!(seq.step(0, 2), Outcome::Success(10));
+
+        // 3. As ReactiveStep: Emit/Silent -> Continue, Done -> Done, Fail -> Error.
+        let mut reactive = UnitStep::new(
+            Vec::<i32>::new,
+            |mut s: Vec<i32>, x: i32| -> UnitResult<Vec<i32>, (), &'static str> {
+                if x < 0 {
+                    UnitResult::Fail(s, "neg")
+                } else if x == 0 {
+                    UnitResult::Done(s, None)
+                } else {
+                    s.push(x);
+                    UnitResult::Emit(s, ())
+                }
+            },
+        );
+        assert_eq!(
+            ReactiveStep::step(&mut reactive, vec![], 1),
+            Reaction::Continue(vec![1])
+        );
+        assert_eq!(
+            ReactiveStep::step(&mut reactive, vec![1], -5),
+            Reaction::Error(vec![1], "neg")
+        );
+        assert_eq!(
+            ReactiveStep::step(&mut reactive, vec![1], 0),
+            Reaction::Done(vec![1])
+        );
+
+        let via_reactive = reactive_transduce(reactive, vec![Ok(10), Ok(20), Ok(-1), Ok(30)]);
+        assert_eq!(via_reactive, vec![10, 20]);
+    }
+
+    // ---- Task 6: Built-in Sinks ----
+
+    #[test]
+    fn all_six_built_in_sinks_behave_as_specified() {
+        // Collect
+        let collected = transduce(
+            Filter(|x: &i32| x % 2 == 0).apply(Collect::new()),
+            [1, 2, 3, 4, 5],
+        );
+        assert_eq!(collected, vec![2, 4]);
+
+        // Fold
+        let sum = transduce(Fold::new(10i32, |acc, x: i32| acc + x), [1, 2, 3, 4]);
+        assert_eq!(sum, 20);
+
+        // Count
+        let count = transduce(
+            Filter(|x: &i32| *x > 2).apply(Count::new()),
+            [1, 2, 3, 4, 5],
+        );
+        assert_eq!(count, 3);
+
+        // First (verifies early termination via Step::Done)
+        let mut inspected = 0usize;
+        let first = transduce(
+            Map(|x: i32| {
+                inspected += 1;
+                x * 10
+            })
+            .apply(First::new()),
+            [7, 8, 9],
+        );
+        assert_eq!(first, Some(70));
+        assert_eq!(
+            inspected, 1,
+            "First must short-circuit after the first item"
+        );
+
+        let first_empty: Option<i32> = transduce(First::new(), std::iter::empty());
+        assert_eq!(first_empty, None);
+
+        // Last
+        let last = transduce(Last::new(), [10, 20, 30]);
+        assert_eq!(last, Some(30));
+        let last_empty: Option<i32> = transduce(Last::new(), std::iter::empty());
+        assert_eq!(last_empty, None);
+
+        // ForEach
+        let mut seen = Vec::new();
+        transduce(
+            Map(|x: i32| x + 1).apply(ForEach::new(|x| seen.push(x))),
+            [1, 2, 3],
+        );
+        assert_eq!(seen, vec![2, 3, 4]);
+
+        // Verify direct Step::Done guard on First if stepped again manually.
+        let mut f = First::new();
+        let s1 = f.step(None, 42);
+        assert_eq!(s1, Step::Done(Some(42)));
+        let s2 = f.step(Some(42), 99);
+        assert_eq!(s2, Step::Done(Some(42)));
+    }
+}

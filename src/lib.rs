@@ -18,6 +18,7 @@
 pub mod async_composite;
 #[cfg(feature = "async-nodes")]
 pub mod async_node;
+pub mod bridge;
 pub mod composite;
 pub mod decorator;
 pub mod driver;
@@ -25,19 +26,25 @@ pub mod node;
 pub mod reactive;
 pub mod reducer;
 pub mod scheduler;
+pub mod sink;
 pub mod transducer;
 pub mod unit_result;
 
 #[cfg(feature = "async-nodes")]
 pub use async_composite::{AsyncParallel, AsyncSelector, AsyncSequence, ConcurrentAsyncParallel};
-pub use composite::{Parallel, Selector, Sequence};
-pub use decorator::{Inverter, NodeMapState, Repeat};
+pub use bridge::{BtDrivePolicy, BtReactive, BtReducer, UnitStep};
+pub use composite::{Parallel, ReactiveSelector, ReactiveSequence, Selector, Sequence};
+pub use decorator::{
+    ForceFailure, ForceSuccess, Guard, IfThenElse, Inverter, NodeMapState, Repeat, RepeatUntil,
+    RepeatWhile, Retry,
+};
 pub use node::{
     Action, AlwaysFail, AlwaysSucceed, Condition, DynNode, Node, Outcome, ParallelPolicy, Wait,
     action, condition,
 };
 pub use reducer::{Reducer, Step, transduce};
 pub use scheduler::{SchedulerHandle, SimpleScheduler, YieldToken};
+pub use sink::{Collect, Count, First, Fold, ForEach, Last};
 pub use transducer::{
     Compose, Filter, FlatMap, Map, Scan, Take, TakeWhile, Transducer, TransducerExt, ZipReducer,
     compose,

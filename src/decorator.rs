@@ -1,4 +1,5 @@
-//! Decorator nodes: `Inverter`, `Repeat`, `NodeMapState`.
+//! Decorator and branching BT nodes: `Inverter`, `ForceSuccess`, `ForceFailure`,
+//! `Repeat`, `Retry`, `RepeatWhile`, `RepeatUntil`, `IfThenElse`, `Guard`, `NodeMapState`.
 use std::marker::PhantomData;
 
 use crate::node::{Node, Outcome};
@@ -9,7 +10,7 @@ pub struct Inverter<N>(pub N);
 impl<N> Inverter<N> {
     /// Wrap `inner`, inverting its `Success`/`Failure` outcomes.
     pub fn new(inner: N) -> Self {
-        Inverter(inner)
+        Self(inner)
     }
 }
 
@@ -37,12 +38,78 @@ impl<Stim, N: Node<Stim>> Node<Stim> for Inverter<N> {
     }
 }
 
-/// Re-runs inner node up to `max` times (None = infinite). Returns `Success` after N completions.
+/// Maps `Failure` → `Success`; preserves `Success`, `Running`, and `Interrupted`.
+pub struct ForceSuccess<N>(pub N);
+
+impl<N> ForceSuccess<N> {
+    /// Wrap `inner`, turning any `Failure` outcome into `Success`.
+    pub fn new(inner: N) -> Self {
+        Self(inner)
+    }
+}
+
+impl<Stim, N: Node<Stim>> Node<Stim> for ForceSuccess<N> {
+    type State = N::State;
+
+    fn init(&self) -> N::State {
+        self.0.init()
+    }
+
+    fn step(&mut self, state: N::State, input: Stim) -> Outcome<N::State> {
+        match self.0.step(state, input) {
+            Outcome::Failure(s) => Outcome::Success(s),
+            other => other,
+        }
+    }
+
+    fn reset(&mut self) {
+        self.0.reset();
+    }
+
+    fn interrupt(&mut self) {
+        self.0.interrupt();
+    }
+}
+
+/// Maps `Success` → `Failure`; preserves `Failure`, `Running`, and `Interrupted`.
+pub struct ForceFailure<N>(pub N);
+
+impl<N> ForceFailure<N> {
+    /// Wrap `inner`, turning any `Success` outcome into `Failure`.
+    pub fn new(inner: N) -> Self {
+        Self(inner)
+    }
+}
+
+impl<Stim, N: Node<Stim>> Node<Stim> for ForceFailure<N> {
+    type State = N::State;
+
+    fn init(&self) -> N::State {
+        self.0.init()
+    }
+
+    fn step(&mut self, state: N::State, input: Stim) -> Outcome<N::State> {
+        match self.0.step(state, input) {
+            Outcome::Success(s) => Outcome::Failure(s),
+            other => other,
+        }
+    }
+
+    fn reset(&mut self) {
+        self.0.reset();
+    }
+
+    fn interrupt(&mut self) {
+        self.0.interrupt();
+    }
+}
+
+/// Re-runs inner node up to `max` times (`None` = infinite). Returns `Success` after `N` completions.
 /// Returns `Failure` immediately if inner fails.
 pub struct Repeat<N> {
     /// The inner node re-ticked each loop iteration.
     pub inner: N,
-    /// Maximum repetitions before force-success. `None` = repeat until inner fails.
+    /// Maximum repetitions before returning `Success`. `None` = repeat indefinitely until `Failure`.
     pub max: Option<usize>,
     count: usize,
 }
@@ -50,11 +117,23 @@ pub struct Repeat<N> {
 impl<N> Repeat<N> {
     /// Wrap `inner`. Pass `None` for `max` to repeat indefinitely until `Failure`.
     pub fn new(inner: N, max: Option<usize>) -> Self {
-        Repeat {
+        Self {
             inner,
             max,
             count: 0,
         }
+    }
+
+    /// Repeat `inner` exactly `n` times, returning `Success` on the `n`-th completion.
+    ///
+    /// If `n == 0`, succeeds immediately without ticking `inner`.
+    pub fn times(inner: N, n: usize) -> Self {
+        Self::new(inner, Some(n))
+    }
+
+    /// Repeat `inner` indefinitely until it returns `Failure` or `Interrupted`.
+    pub fn forever(inner: N) -> Self {
+        Self::new(inner, None)
     }
 }
 
@@ -66,15 +145,17 @@ impl<Stim, N: Node<Stim>> Node<Stim> for Repeat<N> {
     }
 
     fn step(&mut self, state: N::State, input: Stim) -> Outcome<N::State> {
+        if self.max == Some(0) {
+            return Outcome::Success(state);
+        }
         match self.inner.step(state, input) {
             Outcome::Success(s) => {
                 self.count += 1;
+                self.inner.reset();
                 if self.max.is_some_and(|m| self.count >= m) {
                     self.count = 0;
-                    self.inner.reset();
                     Outcome::Success(s)
                 } else {
-                    self.inner.reset();
                     Outcome::Running(s)
                 }
             }
@@ -83,7 +164,12 @@ impl<Stim, N: Node<Stim>> Node<Stim> for Repeat<N> {
                 self.inner.reset();
                 Outcome::Failure(s)
             }
-            r => r,
+            Outcome::Interrupted(s) => {
+                self.count = 0;
+                self.inner.reset();
+                Outcome::Interrupted(s)
+            }
+            Outcome::Running(s) => Outcome::Running(s),
         }
     }
 
@@ -94,6 +180,533 @@ impl<Stim, N: Node<Stim>> Node<Stim> for Repeat<N> {
 
     fn interrupt(&mut self) {
         self.inner.interrupt();
+    }
+}
+
+/// Retries `inner` after `Failure` up to `max` total attempts (`None` = retry until `Success`).
+///
+/// Returns `Running` between failed attempts and resets `inner` before the next attempt,
+/// keeping preemption and interruption responsive across ticks.
+pub struct Retry<N> {
+    /// The inner node retried on each `Failure`.
+    pub inner: N,
+    /// Maximum total attempts before returning `Failure`. `None` = retry indefinitely until `Success`.
+    pub max: Option<usize>,
+    attempts: usize,
+}
+
+impl<N> Retry<N> {
+    /// Wrap `inner` with an optional attempt limit (`None` = retry until `Success`).
+    pub fn new(inner: N, max: Option<usize>) -> Self {
+        Self {
+            inner,
+            max,
+            attempts: 0,
+        }
+    }
+
+    /// Retry `inner` for up to `n` total attempts before returning `Failure`.
+    ///
+    /// If `n == 0`, fails immediately without ticking `inner`.
+    pub fn times(inner: N, n: usize) -> Self {
+        Self::new(inner, Some(n))
+    }
+
+    /// Retry `inner` indefinitely until it returns `Success` or `Interrupted`.
+    pub fn until_success(inner: N) -> Self {
+        Self::new(inner, None)
+    }
+}
+
+impl<Stim, N: Node<Stim>> Node<Stim> for Retry<N> {
+    type State = N::State;
+
+    fn init(&self) -> N::State {
+        self.inner.init()
+    }
+
+    fn step(&mut self, state: N::State, input: Stim) -> Outcome<N::State> {
+        if self.max == Some(0) {
+            return Outcome::Failure(state);
+        }
+        match self.inner.step(state, input) {
+            Outcome::Success(s) => {
+                self.attempts = 0;
+                self.inner.reset();
+                Outcome::Success(s)
+            }
+            Outcome::Failure(s) => {
+                self.attempts += 1;
+                self.inner.reset();
+                if self.max.is_some_and(|m| self.attempts >= m) {
+                    self.attempts = 0;
+                    Outcome::Failure(s)
+                } else {
+                    Outcome::Running(s)
+                }
+            }
+            Outcome::Interrupted(s) => {
+                self.attempts = 0;
+                self.inner.reset();
+                Outcome::Interrupted(s)
+            }
+            Outcome::Running(s) => Outcome::Running(s),
+        }
+    }
+
+    fn reset(&mut self) {
+        self.attempts = 0;
+        self.inner.reset();
+    }
+
+    fn interrupt(&mut self) {
+        self.inner.interrupt();
+    }
+}
+
+/// Tick-per-iteration loop: evaluates `condition` before each iteration and ticks `body`
+/// while `condition` succeeds.
+///
+/// - When `condition` returns `Failure`, the loop terminates with `Outcome::Success`.
+/// - When `condition` returns `Success`, `body` is ticked; if `body` succeeds, the loop resets
+///   `body` and returns `Outcome::Running` so the next iteration occurs on the next tick.
+/// - If `body` returns `Running`, subsequent ticks resume `body` directly until it finishes.
+/// - `Failure` from `body` and `Interrupted` from either child propagate immediately.
+pub struct RepeatWhile<C, N> {
+    condition: C,
+    body: N,
+    in_body: bool,
+}
+
+impl<C, N> RepeatWhile<C, N> {
+    /// Construct a `RepeatWhile` decorator from `condition` and `body`.
+    pub fn new(condition: C, body: N) -> Self {
+        Self {
+            condition,
+            body,
+            in_body: false,
+        }
+    }
+
+    fn step_body<Stim, S>(&mut self, state: S, input: Stim) -> Outcome<S>
+    where
+        C: Node<Stim, State = S>,
+        N: Node<Stim, State = S>,
+    {
+        match self.body.step(state, input) {
+            Outcome::Running(s) => {
+                self.in_body = true;
+                Outcome::Running(s)
+            }
+            Outcome::Success(s) => {
+                self.in_body = false;
+                self.body.reset();
+                Outcome::Running(s)
+            }
+            Outcome::Failure(s) => {
+                self.in_body = false;
+                self.condition.reset();
+                self.body.reset();
+                Outcome::Failure(s)
+            }
+            Outcome::Interrupted(s) => {
+                self.in_body = false;
+                self.condition.reset();
+                self.body.reset();
+                Outcome::Interrupted(s)
+            }
+        }
+    }
+}
+
+impl<Stim, S, C, N> Node<Stim> for RepeatWhile<C, N>
+where
+    Stim: Clone,
+    C: Node<Stim, State = S>,
+    N: Node<Stim, State = S>,
+{
+    type State = S;
+
+    fn init(&self) -> S {
+        self.body.init()
+    }
+
+    fn step(&mut self, state: S, input: Stim) -> Outcome<S> {
+        if self.in_body {
+            return self.step_body(state, input);
+        }
+        match self.condition.step(state, input.clone()) {
+            Outcome::Success(s) => {
+                self.condition.reset();
+                self.step_body(s, input)
+            }
+            Outcome::Failure(s) => {
+                self.reset();
+                Outcome::Success(s)
+            }
+            Outcome::Running(s) => Outcome::Running(s),
+            Outcome::Interrupted(s) => {
+                self.reset();
+                Outcome::Interrupted(s)
+            }
+        }
+    }
+
+    fn reset(&mut self) {
+        self.in_body = false;
+        self.condition.reset();
+        self.body.reset();
+    }
+
+    fn interrupt(&mut self) {
+        if self.in_body {
+            self.body.interrupt();
+        } else {
+            self.condition.interrupt();
+        }
+    }
+}
+
+/// Tick-per-iteration loop: evaluates `condition` before each iteration and ticks `body`
+/// until `condition` succeeds.
+///
+/// - When `condition` returns `Success`, the loop terminates with `Outcome::Success`.
+/// - When `condition` returns `Failure`, `body` is ticked; if `body` succeeds, the loop resets
+///   `body` and returns `Outcome::Running` so the next iteration occurs on the next tick.
+/// - If `body` returns `Running`, subsequent ticks resume `body` directly until it finishes.
+/// - `Failure` from `body` and `Interrupted` from either child propagate immediately.
+pub struct RepeatUntil<C, N> {
+    condition: C,
+    body: N,
+    in_body: bool,
+}
+
+impl<C, N> RepeatUntil<C, N> {
+    /// Construct a `RepeatUntil` decorator from `condition` and `body`.
+    pub fn new(condition: C, body: N) -> Self {
+        Self {
+            condition,
+            body,
+            in_body: false,
+        }
+    }
+
+    fn step_body<Stim, S>(&mut self, state: S, input: Stim) -> Outcome<S>
+    where
+        C: Node<Stim, State = S>,
+        N: Node<Stim, State = S>,
+    {
+        match self.body.step(state, input) {
+            Outcome::Running(s) => {
+                self.in_body = true;
+                Outcome::Running(s)
+            }
+            Outcome::Success(s) => {
+                self.in_body = false;
+                self.body.reset();
+                Outcome::Running(s)
+            }
+            Outcome::Failure(s) => {
+                self.in_body = false;
+                self.condition.reset();
+                self.body.reset();
+                Outcome::Failure(s)
+            }
+            Outcome::Interrupted(s) => {
+                self.in_body = false;
+                self.condition.reset();
+                self.body.reset();
+                Outcome::Interrupted(s)
+            }
+        }
+    }
+}
+
+impl<Stim, S, C, N> Node<Stim> for RepeatUntil<C, N>
+where
+    Stim: Clone,
+    C: Node<Stim, State = S>,
+    N: Node<Stim, State = S>,
+{
+    type State = S;
+
+    fn init(&self) -> S {
+        self.body.init()
+    }
+
+    fn step(&mut self, state: S, input: Stim) -> Outcome<S> {
+        if self.in_body {
+            return self.step_body(state, input);
+        }
+        match self.condition.step(state, input.clone()) {
+            Outcome::Success(s) => {
+                self.reset();
+                Outcome::Success(s)
+            }
+            Outcome::Failure(s) => {
+                self.condition.reset();
+                self.step_body(s, input)
+            }
+            Outcome::Running(s) => Outcome::Running(s),
+            Outcome::Interrupted(s) => {
+                self.reset();
+                Outcome::Interrupted(s)
+            }
+        }
+    }
+
+    fn reset(&mut self) {
+        self.in_body = false;
+        self.condition.reset();
+        self.body.reset();
+    }
+
+    fn interrupt(&mut self) {
+        if self.in_body {
+            self.body.interrupt();
+        } else {
+            self.condition.interrupt();
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BranchState {
+    Idle,
+    Then,
+    Else,
+}
+
+/// Stateful conditional branch: evaluates `condition`, then ticks `then_branch` on `Success`
+/// or `else_branch` on `Failure`.
+///
+/// Unlike `Selector([Sequence([C, T]), E])`, a `Failure` from `then_branch` propagates
+/// directly as `Failure` instead of falling through to `else_branch`.
+/// While a chosen branch returns `Running`, subsequent ticks resume that branch directly
+/// without re-evaluating `condition`.
+pub struct IfThenElse<C, T, E> {
+    condition: C,
+    then_branch: T,
+    else_branch: E,
+    active: BranchState,
+}
+
+impl<C, T, E> IfThenElse<C, T, E> {
+    /// Construct an `IfThenElse` node from `condition`, `then_branch`, and `else_branch`.
+    pub fn new(condition: C, then_branch: T, else_branch: E) -> Self {
+        Self {
+            condition,
+            then_branch,
+            else_branch,
+            active: BranchState::Idle,
+        }
+    }
+
+    fn step_then<Stim, S>(&mut self, state: S, input: Stim) -> Outcome<S>
+    where
+        C: Node<Stim, State = S>,
+        T: Node<Stim, State = S>,
+        E: Node<Stim, State = S>,
+    {
+        match self.then_branch.step(state, input) {
+            Outcome::Running(s) => {
+                self.active = BranchState::Then;
+                Outcome::Running(s)
+            }
+            Outcome::Success(s) => {
+                self.active = BranchState::Idle;
+                Outcome::Success(s)
+            }
+            Outcome::Failure(s) => {
+                self.active = BranchState::Idle;
+                Outcome::Failure(s)
+            }
+            Outcome::Interrupted(s) => {
+                self.active = BranchState::Idle;
+                self.condition.reset();
+                self.then_branch.reset();
+                self.else_branch.reset();
+                Outcome::Interrupted(s)
+            }
+        }
+    }
+
+    fn step_else<Stim, S>(&mut self, state: S, input: Stim) -> Outcome<S>
+    where
+        C: Node<Stim, State = S>,
+        T: Node<Stim, State = S>,
+        E: Node<Stim, State = S>,
+    {
+        match self.else_branch.step(state, input) {
+            Outcome::Running(s) => {
+                self.active = BranchState::Else;
+                Outcome::Running(s)
+            }
+            Outcome::Success(s) => {
+                self.active = BranchState::Idle;
+                Outcome::Success(s)
+            }
+            Outcome::Failure(s) => {
+                self.active = BranchState::Idle;
+                Outcome::Failure(s)
+            }
+            Outcome::Interrupted(s) => {
+                self.active = BranchState::Idle;
+                self.condition.reset();
+                self.then_branch.reset();
+                self.else_branch.reset();
+                Outcome::Interrupted(s)
+            }
+        }
+    }
+}
+
+impl<Stim, S, C, T, E> Node<Stim> for IfThenElse<C, T, E>
+where
+    Stim: Clone,
+    C: Node<Stim, State = S>,
+    T: Node<Stim, State = S>,
+    E: Node<Stim, State = S>,
+{
+    type State = S;
+
+    fn init(&self) -> S {
+        self.condition.init()
+    }
+
+    fn step(&mut self, state: S, input: Stim) -> Outcome<S> {
+        match self.active {
+            BranchState::Then => self.step_then(state, input),
+            BranchState::Else => self.step_else(state, input),
+            BranchState::Idle => match self.condition.step(state, input.clone()) {
+                Outcome::Success(s) => {
+                    self.condition.reset();
+                    self.step_then(s, input)
+                }
+                Outcome::Failure(s) => {
+                    self.condition.reset();
+                    self.step_else(s, input)
+                }
+                Outcome::Running(s) => Outcome::Running(s),
+                Outcome::Interrupted(s) => {
+                    self.reset();
+                    Outcome::Interrupted(s)
+                }
+            },
+        }
+    }
+
+    fn reset(&mut self) {
+        self.active = BranchState::Idle;
+        self.condition.reset();
+        self.then_branch.reset();
+        self.else_branch.reset();
+    }
+
+    fn interrupt(&mut self) {
+        match self.active {
+            BranchState::Idle => self.condition.interrupt(),
+            BranchState::Then => self.then_branch.interrupt(),
+            BranchState::Else => self.else_branch.interrupt(),
+        }
+    }
+}
+
+/// Reactive guard: re-evaluates `condition` on every tick and ticks `body` only while `condition`
+/// succeeds.
+///
+/// If `condition` flips to `Failure` (or `Running`) while `body` was previously `Running`,
+/// `Guard` calls `body.interrupt()` and `body.reset()` before returning.
+pub struct Guard<C, T> {
+    condition: C,
+    body: T,
+    body_running: bool,
+}
+
+impl<C, T> Guard<C, T> {
+    /// Construct a reactive `Guard` protecting `body` with `condition`.
+    pub fn new(condition: C, body: T) -> Self {
+        Self {
+            condition,
+            body,
+            body_running: false,
+        }
+    }
+}
+
+impl<Stim, S, C, T> Node<Stim> for Guard<C, T>
+where
+    Stim: Clone,
+    C: Node<Stim, State = S>,
+    T: Node<Stim, State = S>,
+{
+    type State = S;
+
+    fn init(&self) -> S {
+        self.body.init()
+    }
+
+    fn step(&mut self, state: S, input: Stim) -> Outcome<S> {
+        match self.condition.step(state, input.clone()) {
+            Outcome::Success(s) => {
+                self.condition.reset();
+                match self.body.step(s, input) {
+                    Outcome::Running(s2) => {
+                        self.body_running = true;
+                        Outcome::Running(s2)
+                    }
+                    Outcome::Success(s2) => {
+                        self.body_running = false;
+                        Outcome::Success(s2)
+                    }
+                    Outcome::Failure(s2) => {
+                        self.body_running = false;
+                        Outcome::Failure(s2)
+                    }
+                    Outcome::Interrupted(s2) => {
+                        self.reset();
+                        Outcome::Interrupted(s2)
+                    }
+                }
+            }
+            Outcome::Failure(s) => {
+                if self.body_running {
+                    self.body.interrupt();
+                    self.body.reset();
+                    self.body_running = false;
+                }
+                self.condition.reset();
+                Outcome::Failure(s)
+            }
+            Outcome::Running(s) => {
+                if self.body_running {
+                    self.body.interrupt();
+                    self.body.reset();
+                    self.body_running = false;
+                }
+                Outcome::Running(s)
+            }
+            Outcome::Interrupted(s) => {
+                if self.body_running {
+                    self.body.interrupt();
+                }
+                self.reset();
+                Outcome::Interrupted(s)
+            }
+        }
+    }
+
+    fn reset(&mut self) {
+        self.body_running = false;
+        self.condition.reset();
+        self.body.reset();
+    }
+
+    fn interrupt(&mut self) {
+        self.condition.interrupt();
+        if self.body_running {
+            self.body.interrupt();
+        }
     }
 }
 
@@ -111,7 +724,7 @@ pub struct NodeMapState<N, S, ToInner, FromInner> {
 impl<N, S, ToInner, FromInner> NodeMapState<N, S, ToInner, FromInner> {
     /// Wrap `inner` with `to_inner` (outer→inner state) and `from_inner` (inner→outer state).
     pub fn new(inner: N, to_inner: ToInner, from_inner: FromInner) -> Self {
-        NodeMapState {
+        Self {
             inner,
             to_inner,
             from_inner,
