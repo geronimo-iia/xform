@@ -93,5 +93,3 @@ cargo test --doc --all-features
 - **[docs/observable.md](docs/observable.md)** — `TransducerReactive`, `TimedInput` (`Debounce`/`Throttle`), async drivers, `StreamDriver`, hierarchical cancellation.
 - **[docs/behavior-tree.md](docs/behavior-tree.md)** — BT tick protocol, reactive composites, decorators, `Switch`, `BtReducer`, RPITIT `AsyncNode`.
 - **[docs/introspection.md](docs/introspection.md)** — `Describe`, `Descriptor`, `Named`, ASCII/Mermaid rendering, `schemars`, `#[derive(Describe)]`, `tracing`.
-- **[docs/brainstorm/sota-comparison.md](docs/brainstorm/sota-comparison.md)** — SOTA comparison and positioning notes.
-- **[docs/brainstorm/improvements.md](docs/brainstorm/improvements.md)** — Evaluated improvement roadmap.
