@@ -1,55 +1,85 @@
-use xform::driver::{Driver, IterDriver};
-use xform::{Reducer, Step};
+//! Drivers: `IterDriver`, hierarchical `CancellationToken::child()`, `MulticastPolicy::FirstDone`,
+//! and (with `--features async`) `BoundedTokioChannelDriver::run_batched` + `StreamDriver`.
+//!
+//! Run:
+//! - `cargo run --example 04_drivers`
+//! - `cargo run --example 04_drivers --all-features`
 
-struct Sum;
-impl Reducer<i32> for Sum {
-    type Result = i32;
-    fn init(&self) -> i32 {
-        0
-    }
-    fn step(&mut self, acc: i32, x: i32) -> Step<i32> {
-        Step::Continue(acc + x)
-    }
-    fn complete(&mut self, acc: i32) -> i32 {
-        acc
-    }
-}
+use xform::prelude::*;
 
 fn main() {
-    let total = IterDriver(vec![1i32, 2, 3, 4, 5]).run(Sum);
-    println!("IterDriver sum([1..5]):       {total}");
+    // ── 1. IterDriver + hierarchical CancellationToken::child() ──
+    let (root_token, root_handle) = CancellationToken::new();
+    let (child_token, _child_handle) = root_token.child();
 
-    let total2 = IterDriver(vec![10i32, 20, 30]).run(Sum);
-    println!("IterDriver sum([10,20,30]):   {total2}");
+    let mut seen = 0;
+    let total = IterDriver(1..=100).run_cancellable(
+        Inspect(|_: &i32| {
+            seen += 1;
+            if seen == 5 {
+                // Cancelling the parent cascades automatically to child_token.
+                root_handle.cancel();
+            }
+        })
+        .apply(Fold::new(0, |acc, x| acc + x)),
+        &child_token,
+    );
+    println!("IterDriver + child cancellation:     sum={total} (stopped after {seen} items)");
 
+    // ── 2. MulticastDriver with MulticastPolicy::FirstDone ──
+    // Two independent clones run over the same source; stopping the moment any one returns Done.
+    let multicast = MulticastDriver::new([10, 20, 30, 40, 50]);
+    let results = multicast.run_with_policy(First::new(), 2, MulticastPolicy::FirstDone);
+    println!("MulticastPolicy::FirstDone:          {results:?}");
+
+    // ── 3. Blocking ChannelDriver (feature = "channel") ──
     #[cfg(feature = "channel")]
     {
-        use xform::driver::ChannelDriver;
         let (tx, rx) = std::sync::mpsc::channel::<i32>();
-        tx.send(100).unwrap();
-        tx.send(200).unwrap();
-        tx.send(300).unwrap();
+        for v in [100, 200, 300] {
+            tx.send(v).unwrap();
+        }
         drop(tx);
-        let total = ChannelDriver::new(rx).run(Sum);
-        println!("ChannelDriver sum([100..300]): {total}");
+        let sum = ChannelDriver::new(rx).run(Fold::new(0, |acc, x| acc + x));
+        println!("ChannelDriver sum:                   {sum}");
     }
     #[cfg(not(feature = "channel"))]
-    println!("ChannelDriver: build with --features channel");
+    println!("ChannelDriver:                       build with --features channel");
 
+    // ── 4. BoundedTokioChannelDriver (run_batched) + StreamDriver (feature = "async") ──
     #[cfg(feature = "async")]
     {
-        use xform::driver::TokioChannelDriver;
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async {
-            let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<i32>();
-            tx.send(1000).unwrap();
-            tx.send(2000).unwrap();
-            tx.send(3000).unwrap();
-            drop(tx);
-            let total = TokioChannelDriver::new(rx).run(Sum).await;
-            println!("TokioChannelDriver sum([1k..3k]): {total}");
+            // Bounded channel with natural backpressure + recv_many batching
+            let (tx, driver) = BoundedTokioChannelDriver::<i32>::channel(4);
+            let producer = tokio::spawn(async move {
+                for v in 1..=20 {
+                    tx.send(v).await.unwrap();
+                }
+            });
+            let sum = driver.run_batched(Fold::new(0, |acc, x| acc + x), 8).await;
+            producer.await.unwrap();
+            println!("BoundedTokioChannelDriver batched:   sum={sum}");
+
+            // StreamDriver over any futures_core::Stream (zero heap pinning via pin!)
+            struct VecStream(std::vec::IntoIter<i32>);
+            impl futures_core::Stream for VecStream {
+                type Item = i32;
+                fn poll_next(
+                    mut self: std::pin::Pin<&mut Self>,
+                    _cx: &mut std::task::Context<'_>,
+                ) -> std::task::Poll<Option<i32>> {
+                    std::task::Poll::Ready(self.0.next())
+                }
+            }
+
+            let evens = StreamDriver::new(VecStream(vec![1, 2, 3, 4, 5, 6].into_iter()))
+                .run(Filter(|x: &i32| x % 2 == 0).apply(Collect::new()))
+                .await;
+            println!("StreamDriver (evens):                {evens:?}");
         });
     }
     #[cfg(not(feature = "async"))]
-    println!("TokioChannelDriver: build with --features async");
+    println!("Async drivers:                       build with --features async");
 }

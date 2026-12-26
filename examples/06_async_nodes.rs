@@ -1,141 +1,88 @@
-//! Async leaf nodes: sequential and concurrent async BT composition.
+//! Async behavior trees: native RPITIT `AsyncNode`, `SyncToAsync`, `AsyncTimeout`, and
+//! `ConcurrentAsyncRace`.
 //!
-//! Feature required: `async-nodes`
-//! Run: `cargo run --example 06_async_nodes --features async-nodes`
-//!
-//! Demonstrates three capabilities:
-//! 1. `AsyncNode` — leaf node with async `step`
-//! 2. `AsyncSequence` — guard + action chained left-to-right, async
-//! 3. `ConcurrentAsyncParallel` — multiple sensors polled simultaneously via `join_all`
+//! Features required: `async-nodes`, `async`
+//! Run: `cargo run --example 06_async_nodes --features "async-nodes,async"`
 
-use xform::{
-    AsyncSequence, ConcurrentAsyncParallel, Outcome, ParallelPolicy, async_node::AsyncNode,
-};
+use std::time::Duration;
 
-// ---- Leaf nodes ----
+use xform::prelude::*;
 
-/// Async accumulator: sums inputs; succeeds when sum reaches the threshold.
-struct Accumulator {
-    threshold: u32,
+/// Simulated async tool call with configurable latency — native RPITIT `AsyncNode`
+/// (no `#[async_trait]` required on user implementations).
+struct DelayedRpc {
+    label: &'static str,
+    delay: Duration,
 }
 
-impl AsyncNode<u32> for Accumulator {
-    type State = u32;
+impl AsyncNode<u32> for DelayedRpc {
+    type State = Vec<&'static str>;
 
-    async fn init(&self) -> u32 {
-        0
+    async fn init(&self) -> Vec<&'static str> {
+        Vec::new()
     }
 
-    async fn step(&mut self, state: u32, input: u32) -> Outcome<u32> {
-        let next = state + input;
-        if next >= self.threshold {
-            Outcome::Success(next)
-        } else {
-            Outcome::Running(next)
-        }
-    }
-}
-
-/// Guard: passes only inputs above the threshold.
-struct Guard(u32);
-
-impl AsyncNode<u32> for Guard {
-    type State = u32;
-
-    async fn init(&self) -> u32 {
-        0
-    }
-
-    async fn step(&mut self, state: u32, input: u32) -> Outcome<u32> {
-        if input > self.0 {
-            Outcome::Success(state)
-        } else {
-            Outcome::Failure(state)
-        }
+    async fn step(
+        &mut self,
+        mut log: Vec<&'static str>,
+        _input: u32,
+    ) -> Outcome<Vec<&'static str>> {
+        tokio::time::sleep(self.delay).await;
+        log.push(self.label);
+        Outcome::Success(log)
     }
 }
-
-// ---- Main ----
 
 #[tokio::main]
 async fn main() {
-    // ── 1. Basic AsyncNode ──────────────────────────────────────────────────
-    println!("=== AsyncNode ===");
-
-    let mut acc = Accumulator { threshold: 10 };
-    let s0 = acc.init().await;
-    let s1 = acc.step(s0, 4).await; // Running(4)
-    let s2 = acc.step(s1.take_state(), 4).await; // Running(8)
-    let s3 = acc.step(s2.take_state(), 4).await; // Success(12)
-
-    assert!(s3.is_success(), "should succeed once sum ≥ 10");
-    println!("accumulated to: {}", s3.take_state());
-
-    // ── 2. AsyncSequence: guard → log alarm ────────────────────────────────
-    println!("\n=== AsyncSequence ===");
-
-    // State type must be the same for all children: use () for guard,
-    // so here we use a simpler sequence: guard(5) → accumulator(0).
-    // When guard fails the sequence aborts without running the accumulator.
-    let mut seq = AsyncSequence::<u32, u32>::new(vec![
-        Box::new(Guard(5)),
-        Box::new(Accumulator { threshold: 0 }),
+    // ── 1. SyncToAsync: lift a pure synchronous Condition into an AsyncSequence ──
+    println!("=== SyncToAsync + AsyncSequence ===");
+    let mut seq = AsyncSequence::<u32, Vec<&'static str>>::new(vec![
+        Box::new(SyncToAsync::new(condition(|x: &u32| *x > 5))),
+        Box::new(DelayedRpc {
+            label: "primary_rpc",
+            delay: Duration::from_millis(5),
+        }),
     ]);
 
-    let s = seq.init().await;
-    let ok = seq.step(s, 10).await; // guard passes (10 > 5), accumulator runs
-    assert!(!ok.is_failure(), "should not fail when guard passes");
-    println!(
-        "guard passed (input=10): running={} success={}",
-        ok.is_running(),
-        ok.is_success()
-    );
+    let ok = seq.step(seq.init().await, 10).await;
+    println!("guard passed (10): {ok:?}");
+    assert!(ok.is_success());
 
-    let s = seq.init().await;
-    let blocked = seq.step(s, 3).await; // guard fails (3 ≤ 5)
+    let blocked = seq.step(seq.init().await, 2).await;
+    println!("guard blocked (2): {blocked:?}");
     assert!(blocked.is_failure());
-    println!("guard blocked (input=3): failure={}", blocked.is_failure());
 
-    // ── 3. ConcurrentAsyncParallel: two sensors polled simultaneously ───────
-    println!("\n=== ConcurrentAsyncParallel ===");
-
-    // Both sensors are advanced in the same tick via join_all.
-    // RequireAll: both must succeed before the parallel node succeeds.
-    let mut par = ConcurrentAsyncParallel::<u32, u32>::new(
-        vec![
-            Box::new(Accumulator { threshold: 10 }),
-            Box::new(Accumulator { threshold: 10 }),
-        ],
-        ParallelPolicy::RequireAll,
+    // ── 2. AsyncTimeout: bounds a slow async node while preserving pre-tick State ──
+    println!("\n=== AsyncTimeout ===");
+    let mut timed = AsyncTimeout::new(
+        DelayedRpc {
+            label: "slow_rpc",
+            delay: Duration::from_millis(200),
+        },
+        Duration::from_millis(20),
     );
+    let initial = vec!["before_call"];
+    let timed_out = timed.step(initial, 1).await;
+    println!("timed out outcome: {timed_out:?}");
+    assert_eq!(timed_out, Outcome::Failure(vec!["before_call"]));
 
-    let states = par.init().await;
-    println!("initial states: {:?}", states); // [0, 0]
+    // ── 3. ConcurrentAsyncRace: fastest sibling wins, losing siblings are interrupted & reset ──
+    println!("\n=== ConcurrentAsyncRace ===");
+    let mut race = ConcurrentAsyncRace::<u32, Vec<&'static str>>::new(vec![
+        Box::new(DelayedRpc {
+            label: "replica_slow",
+            delay: Duration::from_millis(100),
+        }),
+        Box::new(DelayedRpc {
+            label: "replica_fast",
+            delay: Duration::from_millis(5),
+        }),
+    ]);
 
-    // tick 1: input=6 → both at Running(6)
-    let states = par.step(states, 6).await;
-    assert!(states.is_running());
-    println!("after tick 1 (input=6): running={}", states.is_running());
-
-    // tick 2: input=5 → both at Success(11)
-    let states = par.step(states.take_state(), 5).await;
-    assert!(states.is_success());
-    println!("after tick 2 (input=5): success={}", states.is_success());
-
-    // RequireOne: succeed as soon as any child succeeds
-    let mut par_one = ConcurrentAsyncParallel::<u32, u32>::new(
-        vec![
-            Box::new(Accumulator { threshold: 5 }),
-            Box::new(Accumulator { threshold: 100 }),
-        ],
-        ParallelPolicy::RequireOne,
-    );
-
-    let states = par_one.init().await;
-    let outcome = par_one.step(states, 6).await; // fast succeeds (6 ≥ 5), slow still running
+    let states = race.init().await;
+    let outcome = race.step(states, 42).await;
+    println!("race winner states: {outcome:?}");
     assert!(outcome.is_success());
-    println!(
-        "RequireOne: success when one child done={}",
-        outcome.is_success()
-    );
+    assert_eq!(outcome.take_state(), vec![vec![], vec!["replica_fast"]]);
 }

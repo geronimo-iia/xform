@@ -108,6 +108,10 @@ pub use unit_result::{UnitError, UnitResult};
 #[cfg(feature = "derive")]
 pub use xform_derive::Describe;
 
+#[cfg(all(doctest, feature = "async-nodes", feature = "async"))]
+#[doc = include_str!("../README.md")]
+mod readme_doctests {}
+
 #[doc(hidden)]
 pub mod __private {
     pub use alloc::boxed::Box;

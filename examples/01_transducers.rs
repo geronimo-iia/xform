@@ -1,64 +1,60 @@
-use xform::{Filter, FlatMap, Map, Reducer, Scan, Step, Take, TakeWhile, Transducer, transduce};
+//! Transducer primitives, `.then()` static composition, built-in sinks, and `PartitionReducer`.
+//!
+//! Run: `cargo run --example 01_transducers`
 
-struct Collect<T>(std::marker::PhantomData<T>);
-impl<T> Collect<T> {
-    fn new() -> Self {
-        Collect(std::marker::PhantomData)
-    }
-}
-impl<T> Reducer<T> for Collect<T> {
-    type Result = Vec<T>;
-    fn init(&self) -> Vec<T> {
-        vec![]
-    }
-    fn step(&mut self, mut acc: Vec<T>, x: T) -> Step<Vec<T>> {
-        acc.push(x);
-        Step::Continue(acc)
-    }
-    fn complete(&mut self, acc: Vec<T>) -> Vec<T> {
-        acc
-    }
-}
+use xform::prelude::*;
 
 fn main() {
+    // Built-in sinks eliminate boilerplate: Collect, Fold, Count
     let doubled = transduce(Map(|x: i32| x * 2).apply(Collect::new()), [1, 2, 3, 4, 5]);
-    println!("map(double):          {:?}", doubled);
+    println!("map(×2) → Collect:          {doubled:?}");
 
-    let evens = transduce(
-        Filter(|x: &i32| x % 2 == 0).apply(Collect::new()),
-        [1, 2, 3, 4, 5],
+    let sum = transduce(
+        Filter(|x: &i32| x % 2 == 0).apply(Fold::new(0, |acc, x| acc + x)),
+        [1, 2, 3, 4, 5, 6],
     );
-    println!("filter(even):         {:?}", evens);
+    println!("filter(even) → Fold(sum):   {sum}");
 
-    let sums = transduce(
+    let count = transduce(
+        TakeWhile(|x: &i32| *x > 0).apply(Count::new()),
+        [3, 2, 1, -1, 5],
+    );
+    println!("take_while(>0) → Count:     {count}");
+
+    // Left-to-right zero-dispatch composition via `.then()`
+    let pipeline = Filter(|x: &i32| x % 2 == 0)
+        .then(Map(|x: i32| x * 10))
+        .then(Take(3));
+    let composed = transduce(pipeline.apply(Collect::new()), 1..=10);
+    println!("filter→map→take (.then):    {composed:?}");
+
+    // Stateful transducers: Dedupe + Chunk (flushes partial tail on complete())
+    let chunked = transduce(
+        Dedupe::new().then(Chunk::new(2)).apply(Collect::new()),
+        [1, 1, 2, 3, 3, 3, 4, 5],
+    );
+    println!("dedupe → chunk(2):          {chunked:?}");
+
+    // Scan + FlatMap
+    let expanded = transduce(
         Scan {
             init: 0i32,
             f: |acc, x| acc + x,
         }
+        .then(FlatMap(|s: i32| [s, -s]))
         .apply(Collect::new()),
-        [1, 2, 3, 4],
-    );
-    println!("scan(sum):            {:?}", sums);
-
-    let first3 = transduce(Take(3).apply(Collect::new()), [10, 20, 30, 40, 50]);
-    println!("take(3):              {:?}", first3);
-
-    let pos = transduce(
-        TakeWhile(|x: &i32| *x > 0).apply(Collect::new()),
-        [3, 2, 1, -1, 5],
-    );
-    println!("take_while(pos):      {:?}", pos);
-
-    let pairs = transduce(
-        FlatMap(|x: i32| vec![x, x * 10]).apply(Collect::new()),
         [1, 2, 3],
     );
-    println!("flat_map(pair):       {:?}", pairs);
+    println!("scan → flat_map:            {expanded:?}");
 
-    // Nested: filter(even) → map(×2). Apply chain is inside-out.
-    let even_doubled = transduce(
-        Filter(|x: &i32| x % 2 == 0).apply(Map(|x: i32| x * 2).apply(Collect::new())),
-        [1, 2, 3, 4, 5],
+    // PartitionReducer: routes each item by value (no Clone required) to two independent sinks
+    let (high, low) = transduce(
+        PartitionReducer::new(
+            |x: &i32| *x >= 50,
+            Collect::new(),
+            Fold::new(0, |acc, x| acc + x),
+        ),
+        [10, 60, 25, 80, 15, 50],
     );
-    println!("filter(even)→map(×2): {:?}", even_doubled);
+    println!("partition(>=50):            high={high:?}, low_sum={low}");
 }

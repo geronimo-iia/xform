@@ -1,81 +1,139 @@
-use xform::{Node, Outcome, Parallel, ParallelPolicy, Selector, Sequence};
+//! Behavior trees: prelude, state-polymorphic leaves, macros, branching, retry, and reactive
+//! preemption.
+//!
+//! Run: `cargo run --example 02_behavior_tree`
 
-struct Add(i32);
-impl Node<i32> for Add {
-    type State = i32;
-    fn init(&self) -> i32 {
-        0
-    }
-    fn step(&mut self, state: i32, _input: i32) -> Outcome<i32> {
-        Outcome::Success(state + self.0)
-    }
+use xform::prelude::*;
+
+#[derive(Debug, Clone, Default)]
+struct RobotState {
+    attempts: usize,
+    log: Vec<&'static str>,
 }
 
-struct Fail;
-impl Node<i32> for Fail {
-    type State = i32;
-    fn init(&self) -> i32 {
-        0
-    }
-    fn step(&mut self, state: i32, _input: i32) -> Outcome<i32> {
-        Outcome::Failure(state)
-    }
-}
-
-struct Threshold(i32);
-impl Node<i32> for Threshold {
-    type State = i32;
-    fn init(&self) -> i32 {
-        0
-    }
-    fn step(&mut self, state: i32, input: i32) -> Outcome<i32> {
-        if input > self.0 {
-            Outcome::Success(state)
-        } else {
-            Outcome::Failure(state)
-        }
-    }
+#[derive(Debug, Clone, Copy)]
+struct Telemetry {
+    battery_ok: bool,
+    target_visible: bool,
 }
 
 fn main() {
-    let mut seq: Sequence<i32, i32> = Sequence::new(vec![
-        Box::new(Add(1)),
-        Box::new(Add(10)),
-        Box::new(Add(100)),
-    ]);
-    println!("Sequence all-succeed:  {:?}", seq.step(0, 0));
+    // ── 1. sequence! and selector! with state-polymorphic Condition / Action leaves ──
+    let mut mission: Sequence<Telemetry, RobotState> = sequence![
+        condition(|t: &Telemetry| t.battery_ok),
+        selector![
+            sequence![
+                condition(|t: &Telemetry| t.target_visible),
+                action(|mut s: RobotState, _| {
+                    s.log.push("engage target");
+                    Outcome::Success(s)
+                }),
+            ],
+            action(|mut s: RobotState, _| {
+                s.log.push("patrol area");
+                Outcome::Success(s)
+            }),
+        ],
+    ];
 
-    let mut seq_fail: Sequence<i32, i32> =
-        Sequence::new(vec![Box::new(Add(1)), Box::new(Fail), Box::new(Add(100))]);
-    println!("Sequence with fail:    {:?}", seq_fail.step(0, 0));
-
-    let mut sel: Selector<i32, i32> =
-        Selector::new(vec![Box::new(Fail), Box::new(Add(42)), Box::new(Fail)]);
-    println!("Selector fallback:     {:?}", sel.step(0, 0));
-
-    let mut guarded: Sequence<i32, i32> =
-        Sequence::new(vec![Box::new(Threshold(5)), Box::new(Add(99))]);
-    println!(
-        "Guard pass (input=10): {:?}",
-        guarded.step(guarded.init(), 10)
+    let s = mission.init();
+    let res = mission.step(
+        s,
+        Telemetry {
+            battery_ok: true,
+            target_visible: false,
+        },
     );
-    guarded.reset();
-    println!(
-        "Guard fail (input=3):  {:?}",
-        guarded.step(guarded.init(), 3)
+    println!("sequence! + selector!:      {res:?}");
+
+    // ── 2. IfThenElse: clean 3-way branch without conflating guard failure vs body failure ──
+    let mut branch = IfThenElse::new(
+        condition(|t: &Telemetry| t.target_visible),
+        action(|mut s: RobotState, _| {
+            s.log.push("track");
+            Outcome::Success(s)
+        }),
+        action(|mut s: RobotState, _| {
+            s.log.push("search");
+            Outcome::Success(s)
+        }),
+    );
+    let out = branch.step(
+        RobotState::default(),
+        Telemetry {
+            battery_ok: true,
+            target_visible: true,
+        },
+    );
+    println!("IfThenElse:                 {out:?}");
+
+    // ── 3. Retry: retries transient failures up to N attempts (Running between attempts) ──
+    let mut flaky = Retry::times(
+        action(|mut s: RobotState, _| {
+            s.attempts += 1;
+            if s.attempts < 3 {
+                s.log.push("transient failure");
+                Outcome::Failure(s)
+            } else {
+                s.log.push("succeeded on attempt 3");
+                Outcome::Success(s)
+            }
+        }),
+        3,
     );
 
-    let mut par_all: Parallel<i32, i32> = Parallel::new(
-        vec![Box::new(Add(1)), Box::new(Add(10)), Box::new(Add(100))],
-        ParallelPolicy::RequireAll,
-    );
-    let state = par_all.init();
-    println!("Parallel RequireAll:   {:?}", par_all.step(state, 0));
+    let mut state = flaky.init();
+    let tick = Telemetry {
+        battery_ok: true,
+        target_visible: true,
+    };
+    for i in 1..=3 {
+        match flaky.step(state, tick) {
+            Outcome::Running(s) => {
+                println!(
+                    "Retry tick {i}:               Running (attempts={})",
+                    s.attempts
+                );
+                state = s;
+            }
+            Outcome::Success(s) => {
+                println!("Retry tick {i}:               Success ({:?})", s.log);
+                break;
+            }
+            other => {
+                println!("Retry tick {i}:               {other:?}");
+                break;
+            }
+        }
+    }
 
-    let mut par_one: Parallel<i32, i32> = Parallel::new(
-        vec![Box::new(Fail), Box::new(Add(7)), Box::new(Fail)],
-        ParallelPolicy::RequireOne,
+    // ── 4. ReactiveSequence: re-evaluates guards every tick and preempts running children ──
+    let mut reactive_nav: ReactiveSequence<Telemetry, RobotState> = reactive_sequence![
+        condition(|t: &Telemetry| t.battery_ok),
+        Wait::new(3), // takes 3 ticks to complete
+        action(|mut s: RobotState, _| {
+            s.log.push("arrived");
+            Outcome::Success(s)
+        }),
+    ];
+
+    let s = reactive_nav.init();
+    let r1 = reactive_nav.step(
+        s,
+        Telemetry {
+            battery_ok: true,
+            target_visible: true,
+        },
     );
-    let state = par_one.init();
-    println!("Parallel RequireOne:   {:?}", par_one.step(state, 0));
+    println!("ReactiveSequence tick 1:    {r1:?}");
+
+    // Battery drops mid-navigation → guard fails and preempts the running Wait child
+    let r2 = reactive_nav.step(
+        r1.take_state(),
+        Telemetry {
+            battery_ok: false,
+            target_visible: true,
+        },
+    );
+    println!("ReactiveSequence preempted: {r2:?}");
 }

@@ -1,109 +1,82 @@
-//! Unified example: transducer pipeline + behavior tree + reactive driver.
+//! Flagship unified example: zero-glue single-pass composition of transducers, behavior trees,
+//! `UnitStep`, and reactive error recovery.
 //!
-//! Scenario: sensor emits raw i32 readings.
-//! 1. Normalise (×10) and reject spikes (> 500) via transducers.
-//! 2. Route each clean reading through a BT: threshold guard → alarm action.
-//! 3. Drive reactively over a Result stream; mid-stream error shows graceful recovery.
+//! Scenario: a sensor emits raw `Result<i32, &str>` readings.
+//! 1. Transducer layer normalises (`×10`) and rejects spikes (`<= 500`) in one fused pass.
+//! 2. `UnitStep` computes a moving delta and suppresses duplicate consecutive readings.
+//! 3. `BtReducer::continuous` feeds each conditioned reading directly into a behavior tree
+//!    whose guard reuses `Filter::into_condition()` (zero per-item `transduce(..., [raw])` or
+//!    `Sequence::new` re-allocation).
+//! 4. `TransducerReactive` drives the whole fused reducer over a `Result` stream with clean
+//!    error recovery.
+//!
+//! Run: `cargo run --example 05_unified`
 
-use xform::reactive::{Reaction, ReactiveStep, reactive_transduce};
-use xform::{Filter, Map, Node, Outcome, Reducer, Sequence, Step, Transducer, transduce};
-
-struct Collect;
-impl Reducer<i32> for Collect {
-    type Result = Vec<i32>;
-    fn init(&self) -> Vec<i32> {
-        vec![]
-    }
-    fn step(&mut self, mut acc: Vec<i32>, x: i32) -> Step<Vec<i32>> {
-        acc.push(x);
-        Step::Continue(acc)
-    }
-    fn complete(&mut self, acc: Vec<i32>) -> Vec<i32> {
-        acc
-    }
-}
-
-struct AboveAlarm(i32);
-impl Node<i32> for AboveAlarm {
-    type State = Vec<String>;
-    fn init(&self) -> Vec<String> {
-        vec![]
-    }
-    fn step(&mut self, state: Vec<String>, input: i32) -> Outcome<Vec<String>> {
-        if input > self.0 {
-            Outcome::Success(state)
-        } else {
-            Outcome::Failure(state)
-        }
-    }
-}
-
-struct RaiseAlarm;
-impl Node<i32> for RaiseAlarm {
-    type State = Vec<String>;
-    fn init(&self) -> Vec<String> {
-        vec![]
-    }
-    fn step(&mut self, mut log: Vec<String>, input: i32) -> Outcome<Vec<String>> {
-        log.push(format!("ALARM at {input}"));
-        Outcome::Success(log)
-    }
-}
-
-struct Pipeline;
-
-impl ReactiveStep<i32, String> for Pipeline {
-    type State = Vec<String>;
-    fn init(&self) -> Vec<String> {
-        vec![]
-    }
-
-    fn step(&mut self, mut log: Vec<String>, raw: i32) -> Reaction<Vec<String>, String> {
-        // Transducer layer: map(×10) first, then filter out spikes.
-        // Apply chain is inside-out: Map wraps Filter wraps Collect.
-        let clean = transduce(
-            Map(|raw: i32| raw * 10).apply(Filter(|v: &i32| *v <= 500).apply(Collect)),
-            [raw],
-        );
-
-        // BT layer: alarm decision per clean reading.
-        let mut tree: Sequence<i32, Vec<String>> =
-            Sequence::new(vec![Box::new(AboveAlarm(300)), Box::new(RaiseAlarm)]);
-        for v in clean {
-            match tree.step(log.clone(), v) {
-                Outcome::Success(new_log) => log = new_log,
-                _ => log.push(format!("normal reading: {v}")),
-            }
-        }
-        Reaction::Continue(log)
-    }
-
-    fn complete(&mut self, log: Vec<String>) -> Vec<String> {
-        log
-    }
-
-    fn on_error(&mut self, mut log: Vec<String>, err: String) -> Vec<String> {
-        log.push(format!("sensor error: {err}"));
-        log
-    }
-}
+use xform::prelude::*;
 
 fn main() {
-    // raw=60  → ×10=600  → spike (>500), filtered out
-    // raw=20  → ×10=200  → normal reading
-    // raw=40  → ×10=400  → alarm (>300)
-    // Err     → sensor fault, reactive pipeline stops
-    // raw=10  → never reached
-    let stream: Vec<Result<i32, String>> = vec![
-        Ok(60),
-        Ok(20),
-        Ok(40),
-        Err("CRC mismatch".to_string()),
-        Ok(10),
+    // Shared predicate value: used as a BT Condition via `Filter::into_condition`
+    let high_reading = Filter(|v: &i32| *v > 300);
+
+    // Behavior tree: if reading > 300 raise an alarm, else log normal reading.
+    let alarm_tree: Selector<i32, Vec<String>> = selector![
+        sequence![
+            high_reading.into_condition::<Vec<String>>(),
+            action(|mut log: Vec<String>, v: i32| {
+                log.push(format!("ALARM at {v}"));
+                Outcome::Success(log)
+            }),
+        ],
+        action(|mut log: Vec<String>, v: i32| {
+            log.push(format!("normal reading: {v}"));
+            Outcome::Success(log)
+        }),
     ];
 
+    // UnitStep lifts a UnitResult-returning state machine into a Transducer:
+    // suppresses unchanged consecutive readings via UnitResult::Silent.
+    let dedupe_step = UnitStep::with_default(|last: Option<i32>, v: i32| {
+        if last == Some(v) {
+            UnitResult::<_, _, UnitError>::Silent(last)
+        } else {
+            UnitResult::Emit(Some(v), v)
+        }
+    });
+
+    // Single-pass zero-glue pipeline:
+    //   Map(×10) → Filter(<=500) → UnitStep(dedupe) → BtReducer::continuous(alarm_tree)
+    let fused_reducer = Map(|raw: i32| raw * 10)
+        .then(Filter(|v: &i32| *v <= 500))
+        .then(dedupe_step)
+        .apply(BtReducer::continuous(alarm_tree));
+
+    // Wrap the fused reducer in TransducerReactive for stream error recovery.
+    let reactive =
+        TransducerReactive::with_on_error(fused_reducer, |mut log: Vec<String>, err: &str| {
+            log.push(format!("sensor error: {err}"));
+            log
+        });
+
+    // raw=60 → ×10=600 → spike (>500), filtered out
+    // raw=20 → ×10=200 → normal reading
+    // raw=20 → ×10=200 → duplicate suppressed by UnitStep::Silent
+    // raw=40 → ×10=400 → ALARM (>300)
+    // Err    → sensor fault, reactive pipeline stops cleanly with log preserved
+    // raw=10 → never reached
+    let stream: Vec<Result<i32, &str>> =
+        vec![Ok(60), Ok(20), Ok(20), Ok(40), Err("CRC mismatch"), Ok(10)];
+
+    let log = reactive_transduce(reactive, stream);
     println!("Event log:");
-    for entry in reactive_transduce(Pipeline, stream) {
+    for entry in &log {
         println!("  {entry}");
     }
+    assert_eq!(
+        log,
+        vec![
+            "normal reading: 200",
+            "ALARM at 400",
+            "sensor error: CRC mismatch",
+        ]
+    );
 }

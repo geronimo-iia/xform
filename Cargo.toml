@@ -42,4 +42,12 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
 
 [[example]]
 name = "06_async_nodes"
-required-features = ["async-nodes"]
+required-features = ["async-nodes", "async"]
+
+[[example]]
+name = "07_introspection"
+required-features = ["describe", "schema"]
+
+[[example]]
+name = "08_reactive_bt_agent"
+required-features = ["async-nodes", "async"]
