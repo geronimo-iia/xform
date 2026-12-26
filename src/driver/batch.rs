@@ -1,4 +1,6 @@
 //! Batch driver: runs a reducer over fixed-size chunks of a source.
+use alloc::vec::Vec;
+
 use crate::reducer::{Reducer, Step};
 
 /// Driver that groups source items into batches and calls `complete` + re-`init` between each.

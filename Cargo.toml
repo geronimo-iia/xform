@@ -1,3 +1,6 @@
+[workspace]
+members = [".", "xform-derive"]
+
 [package]
 name = "xform"
 version = "0.1.0"
@@ -8,19 +11,29 @@ description = "Composable transformation primitives: transducers, monadic compos
 repository = "https://github.com/geronimo-iia/xform"
 documentation = "https://docs.rs/xform"
 keywords = ["transducer", "functional", "composition", "reactive", "behavior-tree"]
-categories = ["algorithms", "data-structures"]
+categories = ["algorithms", "data-structures", "no-std"]
 
 [features]
-default = []
-channel = []
-async = ["dep:tokio", "dep:futures-core"]
-async-nodes = ["dep:tokio", "dep:async-trait", "dep:futures-util"]
+default = ["std"]
+alloc = []
+std = ["alloc", "serde?/std", "serde_json?/std", "schemars?/std"]
+channel = ["std"]
+async = ["std", "dep:tokio", "dep:futures-core"]
+async-nodes = ["alloc", "dep:async-trait", "dep:futures-util"]
+describe = ["alloc"]
+serde = ["describe", "dep:serde"]
+schema = ["serde", "dep:serde_json", "dep:schemars", "xform-derive?/schema"]
+derive = ["describe", "dep:xform-derive"]
 
 [dependencies]
 tokio = { version = "1", features = ["sync", "rt", "macros", "time"], optional = true }
 async-trait = { version = "0.1", optional = true }
 futures-core = { version = "0.3", default-features = false, optional = true }
-futures-util = { version = "0.3", optional = true }
+futures-util = { version = "0.3", default-features = false, features = ["alloc"], optional = true }
+serde = { version = "1", default-features = false, features = ["derive", "alloc"], optional = true }
+serde_json = { version = "1", default-features = false, features = ["alloc"], optional = true }
+schemars = { version = "1", default-features = false, features = ["derive"], optional = true }
+xform-derive = { path = "xform-derive", version = "0.1.0", optional = true }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }

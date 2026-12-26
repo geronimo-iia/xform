@@ -3,6 +3,7 @@
 //! and `AsyncTimeout` (feature `async-nodes`).
 use core::future::{Future, ready};
 use core::marker::PhantomData;
+#[cfg(feature = "async")]
 use core::time::Duration;
 
 use crate::async_node::AsyncNode;
@@ -57,6 +58,12 @@ where
         self.0.interrupt();
         ready(())
     }
+
+    #[cfg(feature = "describe")]
+    fn describe_node(&self) -> crate::describe::Descriptor {
+        crate::describe::Descriptor::new("SyncToAsync", crate::describe::NodeKind::Decorator)
+            .with_children(alloc::vec![self.0.describe_node()])
+    }
 }
 
 /// Async counterpart of [`Inverter`](crate::decorator::Inverter): flips `Success` ↔ `Failure`
@@ -97,6 +104,12 @@ where
     async fn interrupt(&mut self) {
         self.0.interrupt().await;
     }
+
+    #[cfg(feature = "describe")]
+    fn describe_node(&self) -> crate::describe::Descriptor {
+        crate::describe::Descriptor::new("AsyncInverter", crate::describe::NodeKind::Decorator)
+            .with_children(alloc::vec![self.0.describe_node()])
+    }
 }
 
 /// Async counterpart of [`ForceSuccess`](crate::decorator::ForceSuccess): maps `Failure` → `Success`
@@ -136,6 +149,12 @@ where
     async fn interrupt(&mut self) {
         self.0.interrupt().await;
     }
+
+    #[cfg(feature = "describe")]
+    fn describe_node(&self) -> crate::describe::Descriptor {
+        crate::describe::Descriptor::new("AsyncForceSuccess", crate::describe::NodeKind::Decorator)
+            .with_children(alloc::vec![self.0.describe_node()])
+    }
 }
 
 /// Async counterpart of [`ForceFailure`](crate::decorator::ForceFailure): maps `Success` → `Failure`
@@ -174,6 +193,12 @@ where
 
     async fn interrupt(&mut self) {
         self.0.interrupt().await;
+    }
+
+    #[cfg(feature = "describe")]
+    fn describe_node(&self) -> crate::describe::Descriptor {
+        crate::describe::Descriptor::new("AsyncForceFailure", crate::describe::NodeKind::Decorator)
+            .with_children(alloc::vec![self.0.describe_node()])
     }
 }
 
@@ -262,6 +287,12 @@ where
     async fn interrupt(&mut self) {
         self.inner.interrupt().await;
     }
+
+    #[cfg(feature = "describe")]
+    fn describe_node(&self) -> crate::describe::Descriptor {
+        crate::describe::Descriptor::new("AsyncRepeat", crate::describe::NodeKind::Decorator)
+            .with_children(alloc::vec![self.inner.describe_node()])
+    }
 }
 
 /// Async counterpart of [`Retry`](crate::decorator::Retry): retries `inner` after `Failure`
@@ -348,6 +379,12 @@ where
     async fn interrupt(&mut self) {
         self.inner.interrupt().await;
     }
+
+    #[cfg(feature = "describe")]
+    fn describe_node(&self) -> crate::describe::Descriptor {
+        crate::describe::Descriptor::new("AsyncRetry", crate::describe::NodeKind::Decorator)
+            .with_children(alloc::vec![self.inner.describe_node()])
+    }
 }
 
 /// Async counterpart of [`NodeMapState`](crate::decorator::NodeMapState): adapts an
@@ -402,6 +439,13 @@ where
 
     async fn interrupt(&mut self) {
         self.inner.interrupt().await;
+    }
+
+    #[cfg(feature = "describe")]
+    fn describe_node(&self) -> crate::describe::Descriptor {
+        crate::describe::Descriptor::new("AsyncNodeMapState", crate::describe::NodeKind::Decorator)
+            .with_diagnostic_state(core::any::type_name::<S>())
+            .with_children(alloc::vec![self.inner.describe_node()])
     }
 }
 
@@ -549,18 +593,31 @@ where
             AsyncBranchState::Else => self.else_branch.interrupt().await,
         }
     }
+
+    #[cfg(feature = "describe")]
+    fn describe_node(&self) -> crate::describe::Descriptor {
+        crate::describe::Descriptor::new("AsyncIfThenElse", crate::describe::NodeKind::Composite)
+            .with_children(alloc::vec![
+                self.condition.describe_node(),
+                self.then_branch.describe_node(),
+                self.else_branch.describe_node(),
+            ])
+    }
 }
 
 /// Async decorator that bounds each `step` with a `tokio::time::timeout`.
 ///
+/// Requires both `async-nodes` and `async` features.
 /// Requires `N::State: Clone` so the pre-tick state snapshot can be preserved when a timed-out
 /// inner future is dropped. On timeout, calls `inner.interrupt().await` and `inner.reset().await`,
 /// then returns `Outcome::Failure(snapshot)`.
+#[cfg(feature = "async")]
 pub struct AsyncTimeout<N> {
     inner: N,
     duration: Duration,
 }
 
+#[cfg(feature = "async")]
 impl<N> AsyncTimeout<N> {
     /// Wrap `inner` with a per-tick timeout `duration`.
     #[must_use]
@@ -575,6 +632,7 @@ impl<N> AsyncTimeout<N> {
     }
 }
 
+#[cfg(feature = "async")]
 impl<Stim, N> AsyncNode<Stim> for AsyncTimeout<N>
 where
     Stim: Send,
@@ -605,5 +663,93 @@ where
 
     async fn interrupt(&mut self) {
         self.inner.interrupt().await;
+    }
+
+    #[cfg(feature = "describe")]
+    fn describe_node(&self) -> crate::describe::Descriptor {
+        crate::describe::Descriptor::new("AsyncTimeout", crate::describe::NodeKind::Decorator)
+            .with_children(alloc::vec![self.inner.describe_node()])
+    }
+}
+
+#[cfg(feature = "describe")]
+mod describe_impls {
+    use alloc::vec;
+    use core::any::type_name;
+
+    #[cfg(feature = "async")]
+    use super::AsyncTimeout;
+    use super::{
+        AsyncForceFailure, AsyncForceSuccess, AsyncIfThenElse, AsyncInverter, AsyncNodeMapState,
+        AsyncRepeat, AsyncRetry, SyncToAsync,
+    };
+    use crate::describe::{Describe, Descriptor, NodeKind};
+
+    impl<N: Describe> Describe for SyncToAsync<N> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("SyncToAsync", NodeKind::Decorator)
+                .with_children(vec![self.0.describe()])
+        }
+    }
+
+    impl<N: Describe> Describe for AsyncInverter<N> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("AsyncInverter", NodeKind::Decorator)
+                .with_children(vec![self.0.describe()])
+        }
+    }
+
+    impl<N: Describe> Describe for AsyncForceSuccess<N> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("AsyncForceSuccess", NodeKind::Decorator)
+                .with_children(vec![self.0.describe()])
+        }
+    }
+
+    impl<N: Describe> Describe for AsyncForceFailure<N> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("AsyncForceFailure", NodeKind::Decorator)
+                .with_children(vec![self.0.describe()])
+        }
+    }
+
+    impl<N: Describe> Describe for AsyncRepeat<N> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("AsyncRepeat", NodeKind::Decorator)
+                .with_children(vec![self.inner.describe()])
+        }
+    }
+
+    impl<N: Describe> Describe for AsyncRetry<N> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("AsyncRetry", NodeKind::Decorator)
+                .with_children(vec![self.inner.describe()])
+        }
+    }
+
+    impl<N: Describe, S, ToInner, FromInner> Describe for AsyncNodeMapState<N, S, ToInner, FromInner> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("AsyncNodeMapState", NodeKind::Decorator)
+                .with_diagnostic_state(type_name::<S>())
+                .with_children(vec![self.inner.describe()])
+        }
+    }
+
+    impl<C: Describe, T: Describe, E: Describe> Describe for AsyncIfThenElse<C, T, E> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("AsyncIfThenElse", NodeKind::Composite).with_children(vec![
+                self.condition.describe(),
+                self.then_branch.describe(),
+                self.else_branch.describe(),
+            ])
+        }
+    }
+
+    #[cfg(feature = "async")]
+    impl<N: Describe> Describe for AsyncTimeout<N> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("AsyncTimeout", NodeKind::Decorator)
+                .with_children(vec![self.inner.describe()])
+        }
     }
 }

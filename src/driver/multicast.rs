@@ -1,4 +1,7 @@
 //! Multicast driver: fans one source over N independent reducer chains.
+use alloc::vec;
+use alloc::vec::Vec;
+
 use crate::reducer::{Reducer, Step};
 
 /// Termination policy for [`MulticastDriver`].
@@ -89,8 +92,8 @@ impl<A: Clone> MulticastDriver<A> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use alloc::sync::Arc;
+    use core::sync::atomic::{AtomicUsize, Ordering};
 
     use super::*;
 

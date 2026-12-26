@@ -1,6 +1,9 @@
 //! `UnitResult` monad with `and_then`/`map`/`or_else`.
 
-use std::fmt;
+use alloc::string::String;
+use alloc::vec;
+use alloc::vec::Vec;
+use core::fmt;
 
 /// Error type carried by a failed unit step by default.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,7 +27,7 @@ impl fmt::Display for UnitError {
     }
 }
 
-impl std::error::Error for UnitError {}
+impl core::error::Error for UnitError {}
 
 /// The result of one unit step: carries state `S`, optional output `O`, and error `E`.
 ///
@@ -173,7 +176,7 @@ impl<S, O, E> UnitResult<S, O, E> {
     }
 
     /// Recover from failure while converting the error type from `E` to `E2`
-    /// (for example, to `std::convert::Infallible` after infallible recovery).
+    /// (for example, to `core::convert::Infallible` after infallible recovery).
     pub fn or_else_err<E2>(
         self,
         f: impl FnOnce(S, E) -> UnitResult<S, O, E2>,

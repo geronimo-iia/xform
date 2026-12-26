@@ -1,5 +1,6 @@
 //! `AsyncNode` trait and its object-safe `DynAsyncNode` companion (feature `async-nodes`).
-use std::future::Future;
+use alloc::boxed::Box;
+use core::future::Future;
 
 use crate::node::Outcome;
 
@@ -30,6 +31,13 @@ pub trait AsyncNode<Stimulus: Send>: Send {
     fn interrupt(&mut self) -> impl Future<Output = ()> + Send {
         async {}
     }
+
+    /// Produce an introspection [`Descriptor`](crate::describe::Descriptor) for this async node
+    /// (feature `describe`).
+    #[cfg(feature = "describe")]
+    fn describe_node(&self) -> crate::describe::Descriptor {
+        crate::describe::Descriptor::fallback_node::<Self, Stimulus, Self::State>()
+    }
 }
 
 /// Object-safe async companion for `AsyncNode`. Used by async composites.
@@ -48,6 +56,9 @@ pub trait DynAsyncNode<Stimulus: Send, S: Send>: Send + Sync {
     async fn dyn_async_reset(&mut self) {}
     /// Abort any running work mid-tick (default: no-op).
     async fn dyn_async_interrupt(&mut self) {}
+    /// Object-safe introspection hook for async composite nodes (feature `describe`).
+    #[cfg(feature = "describe")]
+    fn dyn_async_describe(&self) -> crate::describe::Descriptor;
 }
 
 #[async_trait::async_trait]
@@ -71,5 +82,10 @@ where
 
     async fn dyn_async_interrupt(&mut self) {
         self.interrupt().await;
+    }
+
+    #[cfg(feature = "describe")]
+    fn dyn_async_describe(&self) -> crate::describe::Descriptor {
+        self.describe_node()
     }
 }

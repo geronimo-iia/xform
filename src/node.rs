@@ -1,7 +1,7 @@
 //! `Node` trait, `Outcome`, `ParallelPolicy`, `DynNode`, and built-in leaf nodes.
 
-use std::fmt;
-use std::marker::PhantomData;
+use core::fmt;
+use core::marker::PhantomData;
 
 /// Outcome of one behavior tree tick.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,7 +75,33 @@ pub trait Node<Stimulus> {
     fn reset(&mut self) {}
     /// Signal preemption. Node should return `Outcome::Interrupted` on its next `step` call.
     fn interrupt(&mut self) {}
+    /// Produce an introspection [`Descriptor`](crate::describe::Descriptor) for this node
+    /// (feature `describe`).
+    ///
+    /// Built-in nodes override this to delegate to their [`Describe`](crate::describe::Describe)
+    /// implementation; custom nodes fall back to a diagnostic descriptor using their type name
+    /// unless overridden.
+    #[cfg(feature = "describe")]
+    fn describe_node(&self) -> crate::describe::Descriptor {
+        crate::describe::Descriptor::fallback_node::<Self, Stimulus, Self::State>()
+    }
 }
+
+/// Extension methods for behavior tree [`Node`]s (feature `describe`).
+#[cfg(feature = "describe")]
+pub trait NodeExt<Stim>: Node<Stim> + Sized {
+    /// Wrap this node with a human-readable name for [`Describe`](crate::describe::Describe)
+    /// introspection.
+    fn named(
+        self,
+        name: impl Into<alloc::borrow::Cow<'static, str>>,
+    ) -> crate::describe::Named<Self> {
+        crate::describe::Named::new(name, self)
+    }
+}
+
+#[cfg(feature = "describe")]
+impl<Stim, N: Node<Stim>> NodeExt<Stim> for N {}
 
 /// Object-safe companion to `Node` for use in composite nodes with dynamic dispatch.
 ///
@@ -89,6 +115,9 @@ pub trait DynNode<Stimulus, S> {
     fn dyn_reset(&mut self);
     /// Object-safe `interrupt` for dynamic dispatch.
     fn dyn_interrupt(&mut self);
+    /// Object-safe introspection hook for dynamic dispatch in composite nodes (feature `describe`).
+    #[cfg(feature = "describe")]
+    fn dyn_describe(&self) -> crate::describe::Descriptor;
 }
 
 impl<N, Stimulus> DynNode<Stimulus, N::State> for N
@@ -106,6 +135,10 @@ where
     }
     fn dyn_interrupt(&mut self) {
         self.interrupt()
+    }
+    #[cfg(feature = "describe")]
+    fn dyn_describe(&self) -> crate::describe::Descriptor {
+        self.describe_node()
     }
 }
 
@@ -169,6 +202,12 @@ where
             Outcome::Failure(state)
         }
     }
+
+    #[cfg(feature = "describe")]
+    fn describe_node(&self) -> crate::describe::Descriptor {
+        crate::describe::Describe::describe(self)
+            .with_diagnostic_input(core::any::type_name::<Stim>())
+    }
 }
 
 /// Leaf node wrapping a state-transforming closure `FnMut(S, Stim) -> Outcome<S>`.
@@ -205,6 +244,12 @@ where
 
     fn step(&mut self, state: S, input: Stim) -> Outcome<S> {
         (self.f)(state, input)
+    }
+
+    #[cfg(feature = "describe")]
+    fn describe_node(&self) -> crate::describe::Descriptor {
+        crate::describe::Describe::describe(self)
+            .with_diagnostic_input(core::any::type_name::<Stim>())
     }
 }
 
@@ -249,6 +294,12 @@ impl<Stim, S: Default> Node<Stim> for AlwaysSucceed<S> {
     fn step(&mut self, state: S, _input: Stim) -> Outcome<S> {
         Outcome::Success(state)
     }
+
+    #[cfg(feature = "describe")]
+    fn describe_node(&self) -> crate::describe::Descriptor {
+        crate::describe::Describe::describe(self)
+            .with_diagnostic_input(core::any::type_name::<Stim>())
+    }
 }
 
 /// State-polymorphic leaf node that always returns `Outcome::Failure(state)`.
@@ -291,6 +342,12 @@ impl<Stim, S: Default> Node<Stim> for AlwaysFail<S> {
 
     fn step(&mut self, state: S, _input: Stim) -> Outcome<S> {
         Outcome::Failure(state)
+    }
+
+    #[cfg(feature = "describe")]
+    fn describe_node(&self) -> crate::describe::Descriptor {
+        crate::describe::Describe::describe(self)
+            .with_diagnostic_input(core::any::type_name::<Stim>())
     }
 }
 
@@ -350,5 +407,52 @@ impl<Stim, S: Default> Node<Stim> for Wait<S> {
 
     fn reset(&mut self) {
         self.elapsed = 0;
+    }
+
+    #[cfg(feature = "describe")]
+    fn describe_node(&self) -> crate::describe::Descriptor {
+        crate::describe::Describe::describe(self)
+            .with_diagnostic_input(core::any::type_name::<Stim>())
+    }
+}
+
+#[cfg(feature = "describe")]
+mod describe_impls {
+    use core::any::type_name;
+
+    use super::{Action, AlwaysFail, AlwaysSucceed, Condition, Wait};
+    use crate::describe::{Describe, Descriptor, NodeKind};
+
+    impl<F, S> Describe for Condition<F, S> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("Condition", NodeKind::Stateless)
+                .with_diagnostic_state(type_name::<S>())
+        }
+    }
+
+    impl<F, S> Describe for Action<F, S> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("Action", NodeKind::Stateful).with_diagnostic_state(type_name::<S>())
+        }
+    }
+
+    impl<S> Describe for AlwaysSucceed<S> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("AlwaysSucceed", NodeKind::Stateless)
+                .with_diagnostic_state(type_name::<S>())
+        }
+    }
+
+    impl<S> Describe for AlwaysFail<S> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("AlwaysFail", NodeKind::Stateless)
+                .with_diagnostic_state(type_name::<S>())
+        }
+    }
+
+    impl<S> Describe for Wait<S> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("Wait", NodeKind::Stateful).with_diagnostic_state(type_name::<S>())
+        }
     }
 }

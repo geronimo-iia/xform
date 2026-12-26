@@ -1,7 +1,8 @@
 //! Built-in terminal reducers (sinks): `Collect`, `Fold`, `Count`, `First`, `Last`, `ForEach`.
 
-use std::fmt;
-use std::marker::PhantomData;
+use alloc::vec::Vec;
+use core::fmt;
+use core::marker::PhantomData;
 
 use crate::reducer::{Reducer, Step};
 
@@ -239,4 +240,59 @@ where
     }
 
     fn complete(&mut self, (): ()) {}
+}
+
+#[cfg(feature = "describe")]
+mod describe_impls {
+    use alloc::vec::Vec;
+    use core::any::type_name;
+
+    use super::{Collect, Count, First, Fold, ForEach, Last};
+    use crate::describe::{Describe, Descriptor, NodeKind};
+
+    impl<T> Describe for Collect<T> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("Collect", NodeKind::Stateful)
+                .with_diagnostic_input(type_name::<T>())
+                .with_diagnostic_output(type_name::<Vec<T>>())
+        }
+    }
+
+    impl<S, F> Describe for Fold<S, F> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("Fold", NodeKind::Stateful)
+                .with_diagnostic_state(type_name::<S>())
+                .with_diagnostic_output(type_name::<S>())
+        }
+    }
+
+    impl Describe for Count {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("Count", NodeKind::Stateful)
+                .with_diagnostic_output(type_name::<usize>())
+        }
+    }
+
+    impl<T> Describe for First<T> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("First", NodeKind::Terminating)
+                .with_diagnostic_input(type_name::<T>())
+                .with_diagnostic_output(type_name::<Option<T>>())
+        }
+    }
+
+    impl<T> Describe for Last<T> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("Last", NodeKind::Stateful)
+                .with_diagnostic_input(type_name::<T>())
+                .with_diagnostic_output(type_name::<Option<T>>())
+        }
+    }
+
+    impl<F> Describe for ForEach<F> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("ForEach", NodeKind::Stateless)
+                .with_diagnostic_output(type_name::<()>())
+        }
+    }
 }

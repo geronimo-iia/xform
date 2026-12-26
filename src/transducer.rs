@@ -1,5 +1,5 @@
 //! `Transducer` trait, composition (`Compose`, `TransducerExt`), and primitive implementations.
-use std::marker::PhantomData;
+use core::marker::PhantomData;
 
 use crate::reducer::{Reducer, Step};
 
@@ -83,6 +83,16 @@ pub trait TransducerExt<Mid, In>: Transducer<Mid, In> + Sized {
         G: Transducer<Out, Mid>,
     {
         compose(self, next)
+    }
+
+    /// Wrap this transducer with a human-readable name for [`Describe`](crate::describe::Describe)
+    /// introspection (feature `describe`).
+    #[cfg(feature = "describe")]
+    fn named(
+        self,
+        name: impl Into<alloc::borrow::Cow<'static, str>>,
+    ) -> crate::describe::Named<Self> {
+        crate::describe::Named::new(name, self)
     }
 }
 
@@ -390,5 +400,109 @@ impl<A: Clone, R1: Reducer<A>, R2: Reducer<A>> Reducer<A> for ZipReducer<R1, R2>
 
     fn complete(&mut self, (a1, a2): (R1::Result, R2::Result)) -> (R1::Result, R2::Result) {
         (self.r1.complete(a1), self.r2.complete(a2))
+    }
+}
+
+#[cfg(feature = "describe")]
+mod describe_impls {
+    use alloc::vec;
+    use core::any::type_name;
+
+    use super::{
+        Compose, Filter, FilterReducer, FlatMap, FlatMapReducer, Map, MapReducer, Scan,
+        ScanReducer, Take, TakeReducer, TakeWhile, TakeWhileReducer, ZipReducer,
+    };
+    use crate::describe::{Describe, Descriptor, NodeKind};
+
+    impl<F: Describe, G: Describe, M> Describe for Compose<F, G, M> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("Compose", NodeKind::Composite)
+                .with_children(vec![self.first.describe(), self.second.describe()])
+        }
+    }
+
+    impl<F> Describe for Map<F> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("Map", NodeKind::Stateless)
+        }
+    }
+
+    impl<F, R: Describe> Describe for MapReducer<F, R> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("Map", NodeKind::Stateless).with_children(vec![self.inner.describe()])
+        }
+    }
+
+    impl<F> Describe for Filter<F> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("Filter", NodeKind::Stateless)
+        }
+    }
+
+    impl<F, R: Describe> Describe for FilterReducer<F, R> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("Filter", NodeKind::Stateless)
+                .with_children(vec![self.inner.describe()])
+        }
+    }
+
+    impl<S, F> Describe for Scan<S, F> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("Scan", NodeKind::Stateful).with_diagnostic_state(type_name::<S>())
+        }
+    }
+
+    impl<S, F, R: Describe> Describe for ScanReducer<S, F, R> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("Scan", NodeKind::Stateful)
+                .with_diagnostic_state(type_name::<S>())
+                .with_children(vec![self.inner.describe()])
+        }
+    }
+
+    impl Describe for Take {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("Take", NodeKind::Terminating)
+        }
+    }
+
+    impl<R: Describe> Describe for TakeReducer<R> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("Take", NodeKind::Terminating)
+                .with_children(vec![self.inner.describe()])
+        }
+    }
+
+    impl<F> Describe for TakeWhile<F> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("TakeWhile", NodeKind::Terminating)
+        }
+    }
+
+    impl<F, R: Describe> Describe for TakeWhileReducer<F, R> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("TakeWhile", NodeKind::Terminating)
+                .with_children(vec![self.inner.describe()])
+        }
+    }
+
+    impl<F> Describe for FlatMap<F> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("FlatMap", NodeKind::Stateless)
+        }
+    }
+
+    impl<F, R: Describe> Describe for FlatMapReducer<F, R> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("FlatMap", NodeKind::Stateless)
+                .with_children(vec![self.inner.describe()])
+        }
+    }
+
+    impl<R1: Describe, R2: Describe> Describe for ZipReducer<R1, R2> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("ZipReducer", NodeKind::FanOut)
+                .with_children(vec![self.r1.describe(), self.r2.describe()])
+        }
     }
 }

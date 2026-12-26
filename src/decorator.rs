@@ -1,8 +1,8 @@
 //! Decorator and branching BT nodes: `Inverter`, `ForceSuccess`, `ForceFailure`,
 //! `Repeat`, `Retry`, `RepeatWhile`, `RepeatUntil`, `IfThenElse`, `Guard`,
 //! `NodeMapState`, `Cooldown`, `Clock`, `StdClock`.
+use core::marker::PhantomData;
 use core::time::Duration;
-use std::marker::PhantomData;
 
 use crate::node::{Node, Outcome};
 
@@ -38,6 +38,12 @@ impl<Stim, N: Node<Stim>> Node<Stim> for Inverter<N> {
     fn interrupt(&mut self) {
         self.0.interrupt();
     }
+
+    #[cfg(feature = "describe")]
+    fn describe_node(&self) -> crate::describe::Descriptor {
+        crate::describe::Descriptor::new("Inverter", crate::describe::NodeKind::Decorator)
+            .with_children(alloc::vec![self.0.describe_node()])
+    }
 }
 
 /// Maps `Failure` → `Success`; preserves `Success`, `Running`, and `Interrupted`.
@@ -71,6 +77,12 @@ impl<Stim, N: Node<Stim>> Node<Stim> for ForceSuccess<N> {
     fn interrupt(&mut self) {
         self.0.interrupt();
     }
+
+    #[cfg(feature = "describe")]
+    fn describe_node(&self) -> crate::describe::Descriptor {
+        crate::describe::Descriptor::new("ForceSuccess", crate::describe::NodeKind::Decorator)
+            .with_children(alloc::vec![self.0.describe_node()])
+    }
 }
 
 /// Maps `Success` → `Failure`; preserves `Failure`, `Running`, and `Interrupted`.
@@ -103,6 +115,12 @@ impl<Stim, N: Node<Stim>> Node<Stim> for ForceFailure<N> {
 
     fn interrupt(&mut self) {
         self.0.interrupt();
+    }
+
+    #[cfg(feature = "describe")]
+    fn describe_node(&self) -> crate::describe::Descriptor {
+        crate::describe::Descriptor::new("ForceFailure", crate::describe::NodeKind::Decorator)
+            .with_children(alloc::vec![self.0.describe_node()])
     }
 }
 
@@ -182,6 +200,12 @@ impl<Stim, N: Node<Stim>> Node<Stim> for Repeat<N> {
 
     fn interrupt(&mut self) {
         self.inner.interrupt();
+    }
+
+    #[cfg(feature = "describe")]
+    fn describe_node(&self) -> crate::describe::Descriptor {
+        crate::describe::Descriptor::new("Repeat", crate::describe::NodeKind::Decorator)
+            .with_children(alloc::vec![self.inner.describe_node()])
     }
 }
 
@@ -263,6 +287,12 @@ impl<Stim, N: Node<Stim>> Node<Stim> for Retry<N> {
 
     fn interrupt(&mut self) {
         self.inner.interrupt();
+    }
+
+    #[cfg(feature = "describe")]
+    fn describe_node(&self) -> crate::describe::Descriptor {
+        crate::describe::Descriptor::new("Retry", crate::describe::NodeKind::Decorator)
+            .with_children(alloc::vec![self.inner.describe_node()])
     }
 }
 
@@ -367,6 +397,15 @@ where
             self.condition.interrupt();
         }
     }
+
+    #[cfg(feature = "describe")]
+    fn describe_node(&self) -> crate::describe::Descriptor {
+        crate::describe::Descriptor::new("RepeatWhile", crate::describe::NodeKind::Decorator)
+            .with_children(alloc::vec![
+                self.condition.describe_node(),
+                self.body.describe_node(),
+            ])
+    }
 }
 
 /// Tick-per-iteration loop: evaluates `condition` before each iteration and ticks `body`
@@ -469,6 +508,15 @@ where
         } else {
             self.condition.interrupt();
         }
+    }
+
+    #[cfg(feature = "describe")]
+    fn describe_node(&self) -> crate::describe::Descriptor {
+        crate::describe::Descriptor::new("RepeatUntil", crate::describe::NodeKind::Decorator)
+            .with_children(alloc::vec![
+                self.condition.describe_node(),
+                self.body.describe_node(),
+            ])
     }
 }
 
@@ -612,6 +660,16 @@ where
             BranchState::Else => self.else_branch.interrupt(),
         }
     }
+
+    #[cfg(feature = "describe")]
+    fn describe_node(&self) -> crate::describe::Descriptor {
+        crate::describe::Descriptor::new("IfThenElse", crate::describe::NodeKind::Composite)
+            .with_children(alloc::vec![
+                self.condition.describe_node(),
+                self.then_branch.describe_node(),
+                self.else_branch.describe_node(),
+            ])
+    }
 }
 
 /// Reactive guard: re-evaluates `condition` on every tick and ticks `body` only while `condition`
@@ -710,6 +768,15 @@ where
             self.body.interrupt();
         }
     }
+
+    #[cfg(feature = "describe")]
+    fn describe_node(&self) -> crate::describe::Descriptor {
+        crate::describe::Descriptor::new("Guard", crate::describe::NodeKind::Decorator)
+            .with_children(alloc::vec![
+                self.condition.describe_node(),
+                self.body.describe_node(),
+            ])
+    }
 }
 
 /// Adapts a `Node`'s `State` type for use inside a composite expecting a different `State` type.
@@ -761,6 +828,13 @@ where
     fn interrupt(&mut self) {
         self.inner.interrupt();
     }
+
+    #[cfg(feature = "describe")]
+    fn describe_node(&self) -> crate::describe::Descriptor {
+        crate::describe::Descriptor::new("NodeMapState", crate::describe::NodeKind::Decorator)
+            .with_diagnostic_state(core::any::type_name::<S>())
+            .with_children(alloc::vec![self.inner.describe_node()])
+    }
 }
 
 /// Monotonic clock abstraction for time-based decorators such as [`Cooldown`].
@@ -778,9 +852,11 @@ pub trait Clock {
 }
 
 /// Standard monotonic clock backed by [`std::time::Instant`].
+#[cfg(feature = "std")]
 #[derive(Debug, Clone, Copy, Default)]
 pub struct StdClock;
 
+#[cfg(feature = "std")]
 impl Clock for StdClock {
     type Instant = std::time::Instant;
 
@@ -804,6 +880,7 @@ impl Clock for StdClock {
 ///   while preserving the active cooldown timestamp so continuous tick loops (such as `Repeat`
 ///   or `BtReducer::continuous`) do not bypass the cooldown. Call [`Cooldown::reset_cooldown`]
 ///   to clear the cooldown timer explicitly.
+#[cfg(feature = "std")]
 pub struct Cooldown<N, C: Clock = StdClock> {
     inner: N,
     duration: Duration,
@@ -811,6 +888,26 @@ pub struct Cooldown<N, C: Clock = StdClock> {
     last_finished: Option<C::Instant>,
 }
 
+/// Time-gated decorator that blocks re-execution of `inner` for `duration` after a
+/// successful completion.
+///
+/// - When `inner` returns `Outcome::Success`, the cooldown window starts from `clock.now()`.
+/// - Subsequent ticks while `clock.elapsed(last_finished) < duration` return
+///   `Outcome::Failure(state)` without ticking `inner`.
+/// - `Outcome::Running` and `Outcome::Failure` from `inner` do not start a cooldown window.
+/// - [`Node::reset`] / `AsyncNode::reset` resets `inner`
+///   while preserving the active cooldown timestamp so continuous tick loops (such as `Repeat`
+///   or `BtReducer::continuous`) do not bypass the cooldown. Call [`Cooldown::reset_cooldown`]
+///   to clear the cooldown timer explicitly.
+#[cfg(not(feature = "std"))]
+pub struct Cooldown<N, C: Clock> {
+    inner: N,
+    duration: Duration,
+    clock: C,
+    last_finished: Option<C::Instant>,
+}
+
+#[cfg(feature = "std")]
 impl<N> Cooldown<N, StdClock> {
     /// Wrap `inner` with a cooldown `duration` measured by [`StdClock`].
     #[must_use]
@@ -887,6 +984,12 @@ where
     fn interrupt(&mut self) {
         self.inner.interrupt();
     }
+
+    #[cfg(feature = "describe")]
+    fn describe_node(&self) -> crate::describe::Descriptor {
+        crate::describe::Descriptor::new("Cooldown", crate::describe::NodeKind::Decorator)
+            .with_children(alloc::vec![self.inner.describe_node()])
+    }
 }
 
 #[cfg(feature = "async-nodes")]
@@ -899,7 +1002,7 @@ where
 {
     type State = N::State;
 
-    fn init(&self) -> impl std::future::Future<Output = N::State> + Send {
+    fn init(&self) -> impl core::future::Future<Output = N::State> + Send {
         self.inner.init()
     }
 
@@ -928,5 +1031,102 @@ where
 
     async fn interrupt(&mut self) {
         self.inner.interrupt().await;
+    }
+
+    #[cfg(feature = "describe")]
+    fn describe_node(&self) -> crate::describe::Descriptor {
+        crate::describe::Descriptor::new("Cooldown", crate::describe::NodeKind::Decorator)
+            .with_children(alloc::vec![self.inner.describe_node()])
+    }
+}
+
+#[cfg(feature = "describe")]
+mod describe_impls {
+    use alloc::vec;
+    use core::any::type_name;
+
+    use super::{
+        Clock, Cooldown, ForceFailure, ForceSuccess, Guard, IfThenElse, Inverter, NodeMapState,
+        Repeat, RepeatUntil, RepeatWhile, Retry,
+    };
+    use crate::describe::{Describe, Descriptor, NodeKind};
+
+    impl<N: Describe> Describe for Inverter<N> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("Inverter", NodeKind::Decorator).with_children(vec![self.0.describe()])
+        }
+    }
+
+    impl<N: Describe> Describe for ForceSuccess<N> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("ForceSuccess", NodeKind::Decorator)
+                .with_children(vec![self.0.describe()])
+        }
+    }
+
+    impl<N: Describe> Describe for ForceFailure<N> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("ForceFailure", NodeKind::Decorator)
+                .with_children(vec![self.0.describe()])
+        }
+    }
+
+    impl<N: Describe> Describe for Repeat<N> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("Repeat", NodeKind::Decorator)
+                .with_children(vec![self.inner.describe()])
+        }
+    }
+
+    impl<N: Describe> Describe for Retry<N> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("Retry", NodeKind::Decorator).with_children(vec![self.inner.describe()])
+        }
+    }
+
+    impl<C: Describe, N: Describe> Describe for RepeatWhile<C, N> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("RepeatWhile", NodeKind::Decorator)
+                .with_children(vec![self.condition.describe(), self.body.describe()])
+        }
+    }
+
+    impl<C: Describe, N: Describe> Describe for RepeatUntil<C, N> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("RepeatUntil", NodeKind::Decorator)
+                .with_children(vec![self.condition.describe(), self.body.describe()])
+        }
+    }
+
+    impl<C: Describe, T: Describe, E: Describe> Describe for IfThenElse<C, T, E> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("IfThenElse", NodeKind::Composite).with_children(vec![
+                self.condition.describe(),
+                self.then_branch.describe(),
+                self.else_branch.describe(),
+            ])
+        }
+    }
+
+    impl<C: Describe, T: Describe> Describe for Guard<C, T> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("Guard", NodeKind::Decorator)
+                .with_children(vec![self.condition.describe(), self.body.describe()])
+        }
+    }
+
+    impl<N: Describe, S, ToInner, FromInner> Describe for NodeMapState<N, S, ToInner, FromInner> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("NodeMapState", NodeKind::Decorator)
+                .with_diagnostic_state(type_name::<S>())
+                .with_children(vec![self.inner.describe()])
+        }
+    }
+
+    impl<N: Describe, C: Clock> Describe for Cooldown<N, C> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("Cooldown", NodeKind::Decorator)
+                .with_children(vec![self.inner.describe()])
+        }
     }
 }

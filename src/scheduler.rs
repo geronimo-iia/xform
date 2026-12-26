@@ -1,6 +1,9 @@
 //! Cooperative scheduler for `UnitResult::Yield` suspension.
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use alloc::boxed::Box;
+use alloc::collections::VecDeque;
+use alloc::sync::Arc;
+use alloc::vec::Vec;
+use core::sync::atomic::{AtomicBool, Ordering};
 
 /// Opaque handle attached to `UnitResult::Yield`. The scheduler holds it and
 /// resumes the suspended step by signalling `SchedulerHandle::resume()`.
@@ -39,7 +42,7 @@ type Cont<S, O> = Box<dyn FnMut(S) -> crate::unit_result::UnitResult<S, O>>;
 /// Each tick resumes all items whose `YieldToken` is ready. Items that yield
 /// again are returned to the caller for re-enqueueing.
 pub struct SimpleScheduler<S, O> {
-    queue: std::collections::VecDeque<(S, YieldToken, Cont<S, O>)>,
+    queue: VecDeque<(S, YieldToken, Cont<S, O>)>,
 }
 
 impl<S, O> Default for SimpleScheduler<S, O> {
@@ -52,7 +55,7 @@ impl<S, O> SimpleScheduler<S, O> {
     /// Create an empty scheduler.
     pub fn new() -> Self {
         SimpleScheduler {
-            queue: std::collections::VecDeque::new(),
+            queue: VecDeque::new(),
         }
     }
 
@@ -71,7 +74,7 @@ impl<S, O> SimpleScheduler<S, O> {
     /// Items that yield again or are not yet ready remain in the queue.
     pub fn tick(&mut self) -> Vec<crate::unit_result::UnitResult<S, O>> {
         let mut results = Vec::new();
-        let mut pending = std::collections::VecDeque::new();
+        let mut pending = VecDeque::new();
 
         while let Some((state, token, mut cont)) = self.queue.pop_front() {
             if token.is_ready() {

@@ -1,7 +1,7 @@
 //! Cross-paradigm unification bridges: `BtReducer`, `BtDrivePolicy`, `BtReactive`,
 //! `Filter::into_condition` / `Condition::into_filter`, and `UnitStep`.
 
-use std::marker::PhantomData;
+use core::marker::PhantomData;
 
 use crate::node::{Condition, Node, Outcome};
 use crate::reactive::{Reaction, ReactiveStep};
@@ -336,6 +336,11 @@ where
             UnitResult::Fail(s, _) => Outcome::Failure(s),
         }
     }
+
+    #[cfg(feature = "describe")]
+    fn describe_node(&self) -> crate::describe::Descriptor {
+        crate::describe::Describe::describe(self).with_diagnostic_input(core::any::type_name::<I>())
+    }
 }
 
 impl<I, O, E, S, F, Init> ReactiveStep<I, E> for UnitStep<S, F, Init>
@@ -366,5 +371,42 @@ where
 
     fn on_error(&mut self, state: S, _err: E) -> S {
         state
+    }
+}
+
+#[cfg(feature = "describe")]
+mod describe_impls {
+    use alloc::vec;
+    use core::any::type_name;
+
+    use super::{BtReactive, BtReducer, UnitStep, UnitStepReducer};
+    use crate::describe::{Describe, Descriptor, NodeKind};
+
+    impl<N: Describe> Describe for BtReducer<N> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("BtReducer", NodeKind::Decorator)
+                .with_children(vec![self.node.describe()])
+        }
+    }
+
+    impl<N: Describe, F> Describe for BtReactive<N, F> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("BtReactive", NodeKind::Decorator)
+                .with_children(vec![self.node.describe()])
+        }
+    }
+
+    impl<S, F, Init> Describe for UnitStep<S, F, Init> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("UnitStep", NodeKind::Stateful).with_diagnostic_state(type_name::<S>())
+        }
+    }
+
+    impl<S, F, R: Describe> Describe for UnitStepReducer<S, F, R> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("UnitStep", NodeKind::Stateful)
+                .with_diagnostic_state(type_name::<S>())
+                .with_children(vec![self.inner.describe()])
+        }
     }
 }

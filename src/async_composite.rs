@@ -1,5 +1,8 @@
 //! Async composite BT nodes: `AsyncSequence`, `AsyncSelector`, `AsyncParallel`,
 //! `ConcurrentAsyncParallel`, `ConcurrentAsyncRace`.
+use alloc::boxed::Box;
+use alloc::vec::Vec;
+
 use crate::async_node::{AsyncNode, DynAsyncNode};
 use crate::node::{Outcome, ParallelPolicy};
 use futures_util::future::{join_all, select_all};
@@ -72,6 +75,11 @@ where
             child.dyn_async_interrupt().await;
         }
     }
+
+    #[cfg(feature = "describe")]
+    fn describe_node(&self) -> crate::describe::Descriptor {
+        crate::describe::Describe::describe(self)
+    }
 }
 
 /// Async Selector: await children left-to-right; stop on first `Success`.
@@ -141,6 +149,11 @@ where
         for child in &mut self.children {
             child.dyn_async_interrupt().await;
         }
+    }
+
+    #[cfg(feature = "describe")]
+    fn describe_node(&self) -> crate::describe::Descriptor {
+        crate::describe::Describe::describe(self)
     }
 }
 
@@ -247,6 +260,11 @@ where
             child.dyn_async_interrupt().await;
         }
     }
+
+    #[cfg(feature = "describe")]
+    fn describe_node(&self) -> crate::describe::Descriptor {
+        crate::describe::Describe::describe(self)
+    }
 }
 
 /// Concurrent Async Parallel: all children polled simultaneously via `join_all`.
@@ -350,6 +368,11 @@ where
         for child in &mut self.children {
             child.dyn_async_interrupt().await;
         }
+    }
+
+    #[cfg(feature = "describe")]
+    fn describe_node(&self) -> crate::describe::Descriptor {
+        crate::describe::Describe::describe(self)
     }
 }
 
@@ -461,6 +484,92 @@ where
     async fn interrupt(&mut self) {
         for child in &mut self.children {
             child.dyn_async_interrupt().await;
+        }
+    }
+
+    #[cfg(feature = "describe")]
+    fn describe_node(&self) -> crate::describe::Descriptor {
+        crate::describe::Describe::describe(self)
+    }
+}
+
+#[cfg(feature = "describe")]
+mod describe_impls {
+    use alloc::vec::Vec;
+    use core::any::type_name;
+
+    use super::{
+        AsyncParallel, AsyncSelector, AsyncSequence, ConcurrentAsyncParallel, ConcurrentAsyncRace,
+    };
+    use crate::describe::{Describe, Descriptor, NodeKind};
+
+    impl<Stim: Send, S: Send> Describe for AsyncSequence<Stim, S> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("AsyncSequence", NodeKind::Composite)
+                .with_diagnostic_input(type_name::<Stim>())
+                .with_diagnostic_state(type_name::<S>())
+                .with_children(
+                    self.children
+                        .iter()
+                        .map(|c| c.dyn_async_describe())
+                        .collect(),
+                )
+        }
+    }
+
+    impl<Stim: Send, S: Send> Describe for AsyncSelector<Stim, S> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("AsyncSelector", NodeKind::Composite)
+                .with_diagnostic_input(type_name::<Stim>())
+                .with_diagnostic_state(type_name::<S>())
+                .with_children(
+                    self.children
+                        .iter()
+                        .map(|c| c.dyn_async_describe())
+                        .collect(),
+                )
+        }
+    }
+
+    impl<Stim: Send, S: Send> Describe for AsyncParallel<Stim, S> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("AsyncParallel", NodeKind::Composite)
+                .with_diagnostic_input(type_name::<Stim>())
+                .with_diagnostic_state(type_name::<Vec<S>>())
+                .with_children(
+                    self.children
+                        .iter()
+                        .map(|c| c.dyn_async_describe())
+                        .collect(),
+                )
+        }
+    }
+
+    impl<Stim: Send, S: Send> Describe for ConcurrentAsyncParallel<Stim, S> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("ConcurrentAsyncParallel", NodeKind::Composite)
+                .with_diagnostic_input(type_name::<Stim>())
+                .with_diagnostic_state(type_name::<Vec<S>>())
+                .with_children(
+                    self.children
+                        .iter()
+                        .map(|c| c.dyn_async_describe())
+                        .collect(),
+                )
+        }
+    }
+
+    impl<Stim: Send, S: Send> Describe for ConcurrentAsyncRace<Stim, S> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("ConcurrentAsyncRace", NodeKind::Composite)
+                .with_diagnostic_input(type_name::<Stim>())
+                .with_diagnostic_state(type_name::<Vec<S>>())
+                .with_children(
+                    self.children
+                        .iter()
+                        .map(|c| c.dyn_async_describe())
+                        .collect(),
+                )
         }
     }
 }

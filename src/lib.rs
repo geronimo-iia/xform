@@ -1,3 +1,4 @@
+#![cfg_attr(not(feature = "std"), no_std)]
 #![deny(missing_docs)]
 //! Composable transformation primitives.
 //!
@@ -9,13 +10,27 @@
 //!
 //! # Feature Flags
 //!
-//! - `channel` — `ChannelDriver<A>` and `BoundedChannelDriver<A>` backed by `std::sync::mpsc`
+//! - `std` *(default)* — enables standard library support (`StdClock`, `Cooldown::new`) and implies `alloc`
+//! - `alloc` — enables `#![no_std]` + `alloc` core support
+//! - `channel` — `ChannelDriver<A>` and `BoundedChannelDriver<A>` backed by `std::sync::mpsc` (implies `std`)
 //! - `async` — `TokioChannelDriver<A>`, `BoundedTokioChannelDriver<A>`, `StreamDriver<S>`, and
-//!   async-notifying `CancellationToken::cancelled()`
+//!   async-notifying `CancellationToken::cancelled()` (implies `std`)
 //! - `async-nodes` — `AsyncNode` trait, async composites (`AsyncSequence`, `AsyncSelector`,
 //!   `AsyncParallel`, `ConcurrentAsyncParallel`, `ConcurrentAsyncRace`), and async decorators
 //!   (`SyncToAsync`, `AsyncInverter`, `AsyncForceSuccess`, `AsyncForceFailure`, `AsyncRepeat`,
-//!   `AsyncRetry`, `AsyncNodeMapState`, `AsyncIfThenElse`, `AsyncTimeout`, `Cooldown`)
+//!   `AsyncRetry`, `AsyncNodeMapState`, `AsyncIfThenElse`, `Cooldown`; plus `AsyncTimeout` when
+//!   `async` is also enabled). Works in `#![no_std]` + `alloc`.
+//! - `describe` — unified `Describe`, `Descriptor`, `NodeKind`, `Named<T>`, `NodeExt::named`,
+//!   `TransducerExt::named`, `Descriptor::to_mermaid`, and `Descriptor::to_tree_string` (implies `alloc`)
+//! - `serde` — `Serialize`/`Deserialize` on `Descriptor` and `NodeKind` (implies `describe`)
+//! - `schema` — `Descriptor::params_schema` via `schemars` + `serde_json` (implies `serde`)
+//! - `derive` — `#[derive(Describe)]` proc-macro re-exported from `xform-derive` (implies `describe`)
+
+#[cfg(not(feature = "alloc"))]
+compile_error!("xform requires either the `std` or `alloc` feature to be enabled");
+
+#[cfg(feature = "alloc")]
+extern crate alloc;
 
 #[cfg(feature = "async-nodes")]
 pub mod async_composite;
@@ -26,6 +41,8 @@ pub mod async_node;
 pub mod bridge;
 pub mod composite;
 pub mod decorator;
+#[cfg(feature = "describe")]
+pub mod describe;
 pub mod driver;
 pub mod node;
 pub mod reactive;
@@ -39,17 +56,25 @@ pub mod unit_result;
 pub use async_composite::{
     AsyncParallel, AsyncSelector, AsyncSequence, ConcurrentAsyncParallel, ConcurrentAsyncRace,
 };
+#[cfg(all(feature = "async-nodes", feature = "async"))]
+pub use async_decorator::AsyncTimeout;
 #[cfg(feature = "async-nodes")]
 pub use async_decorator::{
     AsyncForceFailure, AsyncForceSuccess, AsyncIfThenElse, AsyncInverter, AsyncNodeMapState,
-    AsyncRepeat, AsyncRetry, AsyncTimeout, SyncToAsync,
+    AsyncRepeat, AsyncRetry, SyncToAsync,
 };
 pub use bridge::{BtDrivePolicy, BtReactive, BtReducer, UnitStep};
 pub use composite::{Parallel, ReactiveSelector, ReactiveSequence, Selector, Sequence};
+#[cfg(feature = "std")]
+pub use decorator::StdClock;
 pub use decorator::{
     Clock, Cooldown, ForceFailure, ForceSuccess, Guard, IfThenElse, Inverter, NodeMapState, Repeat,
-    RepeatUntil, RepeatWhile, Retry, StdClock,
+    RepeatUntil, RepeatWhile, Retry,
 };
+#[cfg(feature = "describe")]
+pub use describe::{Describe, Descriptor, Named, NodeKind};
+#[cfg(feature = "describe")]
+pub use node::NodeExt;
 pub use node::{
     Action, AlwaysFail, AlwaysSucceed, Condition, DynNode, Node, Outcome, ParallelPolicy, Wait,
     action, condition,
@@ -62,3 +87,13 @@ pub use transducer::{
     compose,
 };
 pub use unit_result::{UnitError, UnitResult};
+#[cfg(feature = "derive")]
+pub use xform_derive::Describe;
+
+#[doc(hidden)]
+#[cfg(feature = "schema")]
+pub mod __private {
+    pub fn schema_for_type<T: schemars::JsonSchema>() -> serde_json::Value {
+        crate::describe::schema_for_type::<T>()
+    }
+}

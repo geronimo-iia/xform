@@ -1,4 +1,7 @@
 //! Composite BT nodes: `Sequence`, `Selector`, `ReactiveSequence`, `ReactiveSelector`, `Parallel`.
+use alloc::boxed::Box;
+use alloc::vec::Vec;
+
 use crate::node::{DynNode, Node, Outcome, ParallelPolicy};
 
 /// Sequence node: tick children left-to-right; abort on first `Failure`.
@@ -68,6 +71,11 @@ impl<Stim: Clone, S: Default> Node<Stim> for Sequence<Stim, S> {
             child.dyn_interrupt();
         }
     }
+
+    #[cfg(feature = "describe")]
+    fn describe_node(&self) -> crate::describe::Descriptor {
+        crate::describe::Describe::describe(self)
+    }
 }
 
 /// Selector node: tick children left-to-right; stop on first `Success`.
@@ -136,6 +144,11 @@ impl<Stim: Clone, S: Default> Node<Stim> for Selector<Stim, S> {
         for child in &mut self.children {
             child.dyn_interrupt();
         }
+    }
+
+    #[cfg(feature = "describe")]
+    fn describe_node(&self) -> crate::describe::Descriptor {
+        crate::describe::Describe::describe(self)
     }
 }
 
@@ -229,6 +242,11 @@ impl<Stim: Clone, S: Default> Node<Stim> for ReactiveSequence<Stim, S> {
             child.dyn_interrupt();
         }
     }
+
+    #[cfg(feature = "describe")]
+    fn describe_node(&self) -> crate::describe::Descriptor {
+        crate::describe::Describe::describe(self)
+    }
 }
 
 /// Reactive selector node: re-ticks higher-priority children from index `0` on **every** tick.
@@ -320,6 +338,11 @@ impl<Stim: Clone, S: Default> Node<Stim> for ReactiveSelector<Stim, S> {
         for child in &mut self.children {
             child.dyn_interrupt();
         }
+    }
+
+    #[cfg(feature = "describe")]
+    fn describe_node(&self) -> crate::describe::Descriptor {
+        crate::describe::Describe::describe(self)
     }
 }
 
@@ -414,6 +437,65 @@ impl<Stim: Clone, S> Node<Stim> for Parallel<Stim, S> {
     fn interrupt(&mut self) {
         for child in &mut self.children {
             child.dyn_interrupt();
+        }
+    }
+
+    #[cfg(feature = "describe")]
+    fn describe_node(&self) -> crate::describe::Descriptor {
+        crate::describe::Describe::describe(self)
+    }
+}
+
+#[cfg(feature = "describe")]
+mod describe_impls {
+    use alloc::vec::Vec;
+    use core::any::type_name;
+
+    use super::{Parallel, ReactiveSelector, ReactiveSequence, Selector, Sequence};
+    use crate::describe::{Describe, Descriptor, NodeKind};
+
+    impl<Stim, S> Describe for Sequence<Stim, S> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("Sequence", NodeKind::Composite)
+                .with_diagnostic_input(type_name::<Stim>())
+                .with_diagnostic_state(type_name::<S>())
+                .with_children(self.children.iter().map(|c| c.dyn_describe()).collect())
+        }
+    }
+
+    impl<Stim, S> Describe for Selector<Stim, S> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("Selector", NodeKind::Composite)
+                .with_diagnostic_input(type_name::<Stim>())
+                .with_diagnostic_state(type_name::<S>())
+                .with_children(self.children.iter().map(|c| c.dyn_describe()).collect())
+        }
+    }
+
+    impl<Stim, S> Describe for ReactiveSequence<Stim, S> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("ReactiveSequence", NodeKind::Composite)
+                .with_diagnostic_input(type_name::<Stim>())
+                .with_diagnostic_state(type_name::<S>())
+                .with_children(self.children.iter().map(|c| c.dyn_describe()).collect())
+        }
+    }
+
+    impl<Stim, S> Describe for ReactiveSelector<Stim, S> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("ReactiveSelector", NodeKind::Composite)
+                .with_diagnostic_input(type_name::<Stim>())
+                .with_diagnostic_state(type_name::<S>())
+                .with_children(self.children.iter().map(|c| c.dyn_describe()).collect())
+        }
+    }
+
+    impl<Stim, S> Describe for Parallel<Stim, S> {
+        fn describe(&self) -> Descriptor {
+            Descriptor::new("Parallel", NodeKind::Composite)
+                .with_diagnostic_input(type_name::<Stim>())
+                .with_diagnostic_state(type_name::<Vec<S>>())
+                .with_children(self.children.iter().map(|c| c.dyn_describe()).collect())
         }
     }
 }

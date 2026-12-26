@@ -1,8 +1,12 @@
 //! Cancellation support for drivers via `CancellationToken` / `CancellationHandle`.
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use alloc::sync::Arc;
 #[cfg(feature = "async")]
-use std::sync::{Mutex, Weak};
+use alloc::sync::Weak;
+#[cfg(feature = "async")]
+use alloc::vec::Vec;
+use core::sync::atomic::{AtomicBool, Ordering};
+#[cfg(feature = "async")]
+use std::sync::Mutex;
 
 use crate::reducer::{Reducer, Step};
 
@@ -181,8 +185,10 @@ impl<A, R: Reducer<A>> Reducer<A> for CancelReducer<'_, R> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use alloc::sync::Arc;
+    use alloc::vec;
+    use alloc::vec::Vec;
+    use core::sync::atomic::{AtomicUsize, Ordering};
 
     use super::*;
     use crate::driver::{DriverExt, IterDriver};
