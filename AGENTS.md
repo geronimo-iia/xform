@@ -30,18 +30,18 @@
 | Module / Crate | Role |
 |---|---|
 | `reducer` | Core `Reducer` trait, `Step` enum, `transduce` function |
-| `transducer` | `Transducer` / `TransducerExt`, `Compose`, `Map`, `Filter`, `FilterMap`, `Inspect`, `FlatMap`, `Scan`, `Chunk`, `Window`, `Dedupe`, `DedupeBy`, `Skip`, `SkipWhile`, `Enumerate`, `Take`, `TakeWhile`, `ZipReducer`, `PartitionReducer` |
+| `transducer` | `Transducer` / `TransducerExt`, `Compose`, plus `stateless`, `stateful`, `terminating`, and `fanout` submodules (`Map`, `Filter`, `FilterMap`, `Inspect`, `FlatMap`, `Scan`, `Chunk`, `Window`, `Dedupe`, `DedupeBy`, `Skip`, `SkipWhile`, `Enumerate`, `Take`, `TakeWhile`, `ZipReducer`, `PartitionReducer`; all re-exported at `transducer::*`) |
 | `sink` | Built-in terminal reducers: `Collect`, `Fold`, `Count`, `First`, `Last`, `ForEach` |
 | `unit_result` | `UnitResult<S, O, E = UnitError>` and `UnitError` |
 | `bridge` | Cross-paradigm bridges: `BtReducer`, `BtDrivePolicy`, `BtReactive`, `Filter::into_condition`/`Condition::into_filter`, `UnitStep` |
 | `node` | `Node`, `NodeExt`, `Outcome`, `ParallelPolicy`, `DynNode`, state-polymorphic leaves (`Condition`, `Action`, `AlwaysSucceed`, `AlwaysFail`, `Wait`) |
-| `composite` | `Sequence`, `ReactiveSequence`, `Selector`, `ReactiveSelector`, `Parallel`, `BTreeMap`-backed `Switch` |
-| `decorator` | `Inverter`, `ForceSuccess`, `ForceFailure`, `Repeat`, `Retry`, `RepeatWhile`, `RepeatUntil`, `IfThenElse`, `Guard`, `NodeMapState`, `Clock`, `StdClock`, `Cooldown` |
+| `composite` | `sequence`, `selector`, `parallel`, and `switch` submodules (`Sequence`, `ReactiveSequence`, `Selector`, `ReactiveSelector`, `Parallel`, `BTreeMap`-backed `Switch`; all re-exported at `composite::*`) |
+| `decorator` | `outcome`, `loops`, `branching`, and `cooldown` submodules (`Inverter`, `ForceSuccess`, `ForceFailure`, `Repeat`, `Retry`, `RepeatWhile`, `RepeatUntil`, `IfThenElse`, `Guard`, `NodeMapState`, `Clock`, `StdClock`, `Cooldown`; all re-exported at `decorator::*`) |
 | `reactive` | `Reaction`, `ReactiveStep`, `reactive_transduce`, `async_reactive_transduce`, `TransducerReactive`, `TimedInput`, `Debounce`, `Throttle` |
 | `driver` | `Driver`, `DriverExt`, `IterDriver`, `BatchDriver`, `MulticastDriver`/`MulticastPolicy`, hierarchical `CancellationToken`, `ChannelDriver`/`BoundedChannelDriver`, `TokioChannelDriver`/`BoundedTokioChannelDriver`, `StreamDriver` |
 | `async_node` | Native RPITIT `AsyncNode` trait and object-safe `DynAsyncNode` (`async-nodes`) |
-| `async_composite` | `AsyncSequence`, `AsyncSelector`, `AsyncParallel`, `ConcurrentAsyncParallel`, `ConcurrentAsyncRace` (`async-nodes`) |
-| `async_decorator` | `SyncToAsync`, `AsyncInverter`, `AsyncForceSuccess`, `AsyncForceFailure`, `AsyncRepeat`, `AsyncRetry`, `AsyncNodeMapState`, `AsyncIfThenElse`, `AsyncTimeout` (`async-nodes` + `async`) |
+| `async_composite` | `sequence`, `selector`, and `parallel` submodules (`AsyncSequence`, `AsyncSelector`, `AsyncParallel`, `ConcurrentAsyncParallel`, `ConcurrentAsyncRace`; all re-exported at `async_composite::*`, feature `async-nodes`) |
+| `async_decorator` | `SyncToAsync` plus `outcome`, `loops`, and `control` submodules (`AsyncInverter`, `AsyncForceSuccess`, `AsyncForceFailure`, `AsyncRepeat`, `AsyncRetry`, `AsyncNodeMapState`, `AsyncIfThenElse`, `AsyncTimeout`; all re-exported at `async_decorator::*`, features `async-nodes` + `async`) |
 | `describe` | Unified `Describe`, `Descriptor`, `NodeKind`, `Named<T>`, `to_tree_string()`, `to_mermaid()` (`describe`, `serde`, `schema`) |
 | `trace` | `Traced<N>`, `AsyncTraced<N>`, `TracedReducer<R>` (`tracing`) |
 | `scheduler` | `SimpleScheduler`, `YieldToken`, `SchedulerHandle` |
