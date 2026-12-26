@@ -1,7 +1,12 @@
-//! `Transducer` trait and primitive implementations.
+//! `Transducer` trait, composition (`Compose`, `TransducerExt`), and primitive implementations.
+use std::marker::PhantomData;
+
 use crate::reducer::{Reducer, Step};
 
 /// A transducer transforms a reducer over `A` into a reducer over `B`.
+///
+/// Note the parameter order: `Transducer<Out, In>` transforms a downstream reducer
+/// accepting `Out` into an upstream reducer accepting `In` (data flows `In -> Out`).
 ///
 /// Composition is type-directed and monomorphized at compile time — zero dispatch overhead.
 /// The transducer itself is stateless; state lives in the constructed `Reducer`.
@@ -13,9 +18,8 @@ use crate::reducer::{Reducer, Step};
 /// - **Terminating** — `Take`, `TakeWhile`: emit `Step::Done` to stop the driver
 ///
 /// # Composition
-/// Nest `apply` calls: `outer.apply(inner.apply(reducer))` applies `inner` first.
-/// Formal generic `compose(f, g)` requires expressing `G::Reducer<F::Reducer<R>>` across
-/// two GAT impls — provable but not yet automatically inferred by Rust without HRTB.
+/// Chain transducers in left-to-right data-flow order with [`TransducerExt::then`] or
+/// [`compose`]: `first.then(second)` runs `first` before `second` with zero dispatch overhead.
 pub trait Transducer<A, B> {
     /// The constructed reducer type, parameterised over the inner reducer `R`.
     type Reducer<R: Reducer<A>>: Reducer<B>;
@@ -23,6 +27,66 @@ pub trait Transducer<A, B> {
     /// Wrap `inner` with this transducer's transformation logic and return the composed reducer.
     fn apply<R: Reducer<A>>(self, inner: R) -> Self::Reducer<R>;
 }
+
+// ---- Compose ----
+
+/// Left-to-right composition of two transducers: `first` runs before `second`.
+///
+/// Given `first: Transducer<M, In>` (`In -> M`) and `second: Transducer<Out, M>` (`M -> Out`),
+/// `Compose<F, G, M>` implements `Transducer<Out, In>` by calling
+/// `self.first.apply(self.second.apply(inner))`.
+pub struct Compose<F, G, M> {
+    /// First transducer in data-flow order (`In -> M`).
+    pub first: F,
+    /// Second transducer in data-flow order (`M -> Out`).
+    pub second: G,
+    _mid: PhantomData<fn(M) -> M>,
+}
+
+impl<F, G, M> Compose<F, G, M> {
+    /// Construct a composed transducer running `first` before `second`.
+    pub fn new(first: F, second: G) -> Self {
+        Compose {
+            first,
+            second,
+            _mid: PhantomData,
+        }
+    }
+}
+
+impl<Out, Mid, In, F, G> Transducer<Out, In> for Compose<F, G, Mid>
+where
+    F: Transducer<Mid, In>,
+    G: Transducer<Out, Mid>,
+{
+    type Reducer<R: Reducer<Out>> = F::Reducer<G::Reducer<R>>;
+
+    fn apply<R: Reducer<Out>>(self, inner: R) -> Self::Reducer<R> {
+        self.first.apply(self.second.apply(inner))
+    }
+}
+
+/// Compose two transducers in left-to-right data-flow order (`first`, then `second`).
+pub fn compose<Out, Mid, In, F, G>(first: F, second: G) -> Compose<F, G, Mid>
+where
+    F: Transducer<Mid, In>,
+    G: Transducer<Out, Mid>,
+{
+    Compose::new(first, second)
+}
+
+/// Extension methods for composing transducers fluently in data-flow order.
+pub trait TransducerExt<Mid, In>: Transducer<Mid, In> + Sized {
+    /// Chain `self` (`In -> Mid`) followed by `next` (`Mid -> Out`).
+    fn then<Out, G>(self, next: G) -> Compose<Self, G, Mid>
+    where
+        G: Transducer<Out, Mid>,
+    {
+        compose(self, next)
+    }
+}
+
+impl<Mid, In, T: Transducer<Mid, In>> TransducerExt<Mid, In> for T {}
 
 // ---- Map ----
 
@@ -37,7 +101,7 @@ pub struct MapReducer<F, R> {
 
 impl<A, B, F, R> Reducer<B> for MapReducer<F, R>
 where
-    F: Fn(B) -> A,
+    F: FnMut(B) -> A,
     R: Reducer<A>,
 {
     type Result = R::Result;
@@ -52,7 +116,7 @@ where
     }
 }
 
-impl<A, B, F: Fn(B) -> A> Transducer<A, B> for Map<F> {
+impl<A, B, F: FnMut(B) -> A> Transducer<A, B> for Map<F> {
     type Reducer<R: Reducer<A>> = MapReducer<F, R>;
     fn apply<R: Reducer<A>>(self, inner: R) -> Self::Reducer<R> {
         MapReducer { f: self.0, inner }
@@ -74,7 +138,7 @@ pub struct FilterReducer<F, R> {
 
 impl<A, F, R> Reducer<A> for FilterReducer<F, R>
 where
-    F: Fn(&A) -> bool,
+    F: FnMut(&A) -> bool,
     R: Reducer<A>,
 {
     type Result = R::Result;
@@ -93,7 +157,7 @@ where
     }
 }
 
-impl<A, F: Fn(&A) -> bool> Transducer<A, A> for Filter<F> {
+impl<A, F: FnMut(&A) -> bool> Transducer<A, A> for Filter<F> {
     type Reducer<R: Reducer<A>> = FilterReducer<F, R>;
     fn apply<R: Reducer<A>>(self, inner: R) -> Self::Reducer<R> {
         FilterReducer {
@@ -115,7 +179,7 @@ pub struct Scan<S, F> {
 
 #[doc(hidden)]
 pub struct ScanReducer<S, F, R> {
-    state: S,
+    state: Option<S>,
     f: F,
     inner: R,
 }
@@ -123,7 +187,7 @@ pub struct ScanReducer<S, F, R> {
 impl<A, S, F, R> Reducer<A> for ScanReducer<S, F, R>
 where
     S: Clone,
-    F: Fn(S, A) -> S,
+    F: FnMut(S, A) -> S,
     R: Reducer<S>,
 {
     type Result = R::Result;
@@ -131,8 +195,10 @@ where
         self.inner.init()
     }
     fn step(&mut self, acc: R::Result, input: A) -> Step<R::Result> {
-        self.state = (self.f)(self.state.clone(), input);
-        self.inner.step(acc, self.state.clone())
+        let prev = self.state.take().expect("ScanReducer state missing");
+        let next = (self.f)(prev, input);
+        self.state = Some(next.clone());
+        self.inner.step(acc, next)
     }
     fn complete(&mut self, acc: R::Result) -> R::Result {
         self.inner.complete(acc)
@@ -142,12 +208,12 @@ where
 impl<A, S, F> Transducer<S, A> for Scan<S, F>
 where
     S: Clone,
-    F: Fn(S, A) -> S,
+    F: FnMut(S, A) -> S,
 {
     type Reducer<R: Reducer<S>> = ScanReducer<S, F, R>;
     fn apply<R: Reducer<S>>(self, inner: R) -> Self::Reducer<R> {
         ScanReducer {
-            state: self.init,
+            state: Some(self.init),
             f: self.f,
             inner,
         }
@@ -211,7 +277,7 @@ pub struct TakeWhileReducer<F, R> {
     done: bool,
 }
 
-impl<A, F: Fn(&A) -> bool, R: Reducer<A>> Reducer<A> for TakeWhileReducer<F, R> {
+impl<A, F: FnMut(&A) -> bool, R: Reducer<A>> Reducer<A> for TakeWhileReducer<F, R> {
     type Result = R::Result;
     fn init(&self) -> R::Result {
         self.inner.init()
@@ -229,7 +295,7 @@ impl<A, F: Fn(&A) -> bool, R: Reducer<A>> Reducer<A> for TakeWhileReducer<F, R> 
     }
 }
 
-impl<A, F: Fn(&A) -> bool> Transducer<A, A> for TakeWhile<F> {
+impl<A, F: FnMut(&A) -> bool> Transducer<A, A> for TakeWhile<F> {
     type Reducer<R: Reducer<A>> = TakeWhileReducer<F, R>;
     fn apply<R: Reducer<A>>(self, inner: R) -> Self::Reducer<R> {
         TakeWhileReducer {
@@ -253,7 +319,7 @@ pub struct FlatMapReducer<F, R> {
 
 impl<A, B, I, F, R> Reducer<B> for FlatMapReducer<F, R>
 where
-    F: Fn(B) -> I,
+    F: FnMut(B) -> I,
     I: IntoIterator<Item = A>,
     R: Reducer<A>,
 {
@@ -278,7 +344,7 @@ where
 
 impl<A, B, I, F> Transducer<A, B> for FlatMap<F>
 where
-    F: Fn(B) -> I,
+    F: FnMut(B) -> I,
     I: IntoIterator<Item = A>,
 {
     type Reducer<R: Reducer<A>> = FlatMapReducer<F, R>;

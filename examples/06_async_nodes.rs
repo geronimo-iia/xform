@@ -8,7 +8,6 @@
 //! 2. `AsyncSequence` — guard + action chained left-to-right, async
 //! 3. `ConcurrentAsyncParallel` — multiple sensors polled simultaneously via `join_all`
 
-use async_trait::async_trait;
 use xform::{
     AsyncSequence, ConcurrentAsyncParallel, Outcome, ParallelPolicy, async_node::AsyncNode,
 };
@@ -20,7 +19,6 @@ struct Accumulator {
     threshold: u32,
 }
 
-#[async_trait]
 impl AsyncNode<u32> for Accumulator {
     type State = u32;
 
@@ -41,7 +39,6 @@ impl AsyncNode<u32> for Accumulator {
 /// Guard: passes only inputs above the threshold.
 struct Guard(u32);
 
-#[async_trait]
 impl AsyncNode<u32> for Guard {
     type State = u32;
 

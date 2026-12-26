@@ -164,16 +164,22 @@ impl<Stim: Clone, S> Node<Stim> for Parallel<Stim, S> {
 
     fn step(&mut self, states: Vec<S>, input: Stim) -> Outcome<Vec<S>> {
         let n = self.children.len();
+        assert_eq!(
+            states.len(),
+            n,
+            "Parallel::step: states length ({}) does not match children length ({n})",
+            states.len()
+        );
         let outcomes: Vec<Outcome<S>> = states
             .into_iter()
             .zip(self.children.iter_mut())
             .map(|(s, child)| child.dyn_step(s, input.clone()))
             .collect();
 
-        let interrupted = outcomes.iter().any(|o| o.is_interrupted());
+        let interrupted = outcomes.iter().any(Outcome::is_interrupted);
         let successes = outcomes.iter().filter(|o| o.is_success()).count();
         let failures = outcomes.iter().filter(|o| o.is_failure()).count();
-        let new_states: Vec<S> = outcomes.into_iter().map(|o| o.take_state()).collect();
+        let new_states: Vec<S> = outcomes.into_iter().map(Outcome::take_state).collect();
 
         if interrupted {
             for child in &mut self.children {
@@ -202,10 +208,12 @@ impl<Stim: Clone, S> Node<Stim> for Parallel<Stim, S> {
                 }
             }
             ParallelPolicy::RequireN(k) => {
-                if successes >= k {
+                if k == 0 {
                     Outcome::Success(new_states)
-                } else if failures > n - k {
+                } else if k > n || failures > n - k {
                     Outcome::Failure(new_states)
+                } else if successes >= k {
+                    Outcome::Success(new_states)
                 } else {
                     Outcome::Running(new_states)
                 }

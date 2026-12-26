@@ -673,7 +673,6 @@ mod async_node_tests {
 
     struct Counter;
 
-    #[async_trait::async_trait]
     impl AsyncNode<u32> for Counter {
         type State = u32;
         async fn init(&self) -> u32 {
@@ -708,7 +707,6 @@ mod async_node_tests {
         use xform::async_node::DynAsyncNode;
 
         struct Doubler;
-        #[async_trait::async_trait]
         impl AsyncNode<i32> for Doubler {
             type State = i32;
             async fn init(&self) -> i32 {
@@ -732,7 +730,6 @@ mod async_node_tests {
         use xform::async_composite::AsyncSequence;
 
         struct AlwaysSucceed;
-        #[async_trait::async_trait]
         impl AsyncNode<()> for AlwaysSucceed {
             type State = i32;
             async fn init(&self) -> i32 {
@@ -755,7 +752,6 @@ mod async_node_tests {
         use xform::async_composite::AsyncSequence;
 
         struct AlwaysFail;
-        #[async_trait::async_trait]
         impl AsyncNode<()> for AlwaysFail {
             type State = i32;
             async fn init(&self) -> i32 {
@@ -767,7 +763,6 @@ mod async_node_tests {
         }
 
         struct AlwaysSucceed;
-        #[async_trait::async_trait]
         impl AsyncNode<()> for AlwaysSucceed {
             type State = i32;
             async fn init(&self) -> i32 {
@@ -792,7 +787,6 @@ mod async_node_tests {
         use xform::async_composite::AsyncSelector;
 
         struct AlwaysFail;
-        #[async_trait::async_trait]
         impl AsyncNode<()> for AlwaysFail {
             type State = i32;
             async fn init(&self) -> i32 {
@@ -804,7 +798,6 @@ mod async_node_tests {
         }
 
         struct AlwaysSucceed;
-        #[async_trait::async_trait]
         impl AsyncNode<()> for AlwaysSucceed {
             type State = i32;
             async fn init(&self) -> i32 {
@@ -827,7 +820,6 @@ mod async_node_tests {
         use xform::async_composite::AsyncSelector;
 
         struct AlwaysFail;
-        #[async_trait::async_trait]
         impl AsyncNode<()> for AlwaysFail {
             type State = i32;
             async fn init(&self) -> i32 {
@@ -853,7 +845,6 @@ mod async_node_tests {
         use xform::async_composite::AsyncParallel;
 
         struct AlwaysSucceed;
-        #[async_trait::async_trait]
         impl AsyncNode<()> for AlwaysSucceed {
             type State = i32;
             async fn init(&self) -> i32 {
@@ -882,7 +873,6 @@ mod async_node_tests {
         use xform::async_composite::AsyncParallel;
 
         struct AlwaysFail;
-        #[async_trait::async_trait]
         impl AsyncNode<()> for AlwaysFail {
             type State = i32;
             async fn init(&self) -> i32 {
@@ -894,7 +884,6 @@ mod async_node_tests {
         }
 
         struct AlwaysSucceed;
-        #[async_trait::async_trait]
         impl AsyncNode<()> for AlwaysSucceed {
             type State = i32;
             async fn init(&self) -> i32 {
@@ -920,7 +909,6 @@ mod async_node_tests {
         use xform::async_composite::AsyncParallel;
 
         struct AlwaysFail;
-        #[async_trait::async_trait]
         impl AsyncNode<()> for AlwaysFail {
             type State = i32;
             async fn init(&self) -> i32 {
@@ -932,7 +920,6 @@ mod async_node_tests {
         }
 
         struct AlwaysSucceed;
-        #[async_trait::async_trait]
         impl AsyncNode<()> for AlwaysSucceed {
             type State = i32;
             async fn init(&self) -> i32 {
@@ -960,7 +947,6 @@ mod async_node_tests {
         use xform::async_composite::ConcurrentAsyncParallel;
 
         struct AlwaysSucceed;
-        #[async_trait::async_trait]
         impl AsyncNode<()> for AlwaysSucceed {
             type State = i32;
             async fn init(&self) -> i32 {
@@ -989,7 +975,6 @@ mod async_node_tests {
         use xform::async_composite::ConcurrentAsyncParallel;
 
         struct AlwaysFail;
-        #[async_trait::async_trait]
         impl AsyncNode<()> for AlwaysFail {
             type State = i32;
             async fn init(&self) -> i32 {
@@ -1001,7 +986,6 @@ mod async_node_tests {
         }
 
         struct AlwaysSucceed;
-        #[async_trait::async_trait]
         impl AsyncNode<()> for AlwaysSucceed {
             type State = i32;
             async fn init(&self) -> i32 {
@@ -1027,7 +1011,6 @@ mod async_node_tests {
         use xform::async_composite::ConcurrentAsyncParallel;
 
         struct AlwaysFail;
-        #[async_trait::async_trait]
         impl AsyncNode<()> for AlwaysFail {
             type State = i32;
             async fn init(&self) -> i32 {
@@ -1039,7 +1022,6 @@ mod async_node_tests {
         }
 
         struct AlwaysSucceed;
-        #[async_trait::async_trait]
         impl AsyncNode<()> for AlwaysSucceed {
             type State = i32;
             async fn init(&self) -> i32 {
@@ -1065,7 +1047,6 @@ mod async_node_tests {
         use xform::async_composite::ConcurrentAsyncParallel;
 
         struct AlwaysFail;
-        #[async_trait::async_trait]
         impl AsyncNode<()> for AlwaysFail {
             type State = i32;
             async fn init(&self) -> i32 {
@@ -1077,7 +1058,6 @@ mod async_node_tests {
         }
 
         struct AlwaysSucceed;
-        #[async_trait::async_trait]
         impl AsyncNode<()> for AlwaysSucceed {
             type State = i32;
             async fn init(&self) -> i32 {
@@ -1113,7 +1093,6 @@ mod async_node_tests {
         struct CountStep {
             counter: Arc<AtomicUsize>,
         }
-        #[async_trait::async_trait]
         impl AsyncNode<()> for CountStep {
             type State = ();
             async fn init(&self) {}
@@ -1135,6 +1114,189 @@ mod async_node_tests {
         let s = par.init().await;
         par.step(s, ()).await;
         assert_eq!(counter.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn async_parallel_require_n_handles_k_gt_n_and_zero() {
+        use xform::ParallelPolicy;
+        use xform::async_composite::{AsyncParallel, ConcurrentAsyncParallel};
+
+        struct AlwaysSucceed;
+        impl AsyncNode<()> for AlwaysSucceed {
+            type State = ();
+            async fn init(&self) {}
+            async fn step(&mut self, (): (), (): ()) -> Outcome<()> {
+                Outcome::Success(())
+            }
+        }
+
+        let mut par_fail = AsyncParallel::<(), ()>::new(
+            vec![Box::new(AlwaysSucceed), Box::new(AlwaysSucceed)],
+            ParallelPolicy::RequireN(5),
+        );
+        let s = par_fail.init().await;
+        assert!(par_fail.step(s, ()).await.is_failure());
+
+        let mut par_zero = AsyncParallel::<(), ()>::new(
+            vec![Box::new(AlwaysSucceed)],
+            ParallelPolicy::RequireN(0),
+        );
+        let s = par_zero.init().await;
+        assert!(par_zero.step(s, ()).await.is_success());
+
+        let mut cpar_fail = ConcurrentAsyncParallel::<(), ()>::new(
+            vec![Box::new(AlwaysSucceed), Box::new(AlwaysSucceed)],
+            ParallelPolicy::RequireN(5),
+        );
+        let s = cpar_fail.init().await;
+        assert!(cpar_fail.step(s, ()).await.is_failure());
+
+        let mut cpar_zero = ConcurrentAsyncParallel::<(), ()>::new(
+            vec![Box::new(AlwaysSucceed)],
+            ParallelPolicy::RequireN(0),
+        );
+        let s = cpar_zero.init().await;
+        assert!(cpar_zero.step(s, ()).await.is_success());
+    }
+
+    #[tokio::test]
+    #[should_panic(expected = "AsyncParallel::step")]
+    async fn async_parallel_panics_on_state_length_mismatch() {
+        use xform::ParallelPolicy;
+        use xform::async_composite::AsyncParallel;
+
+        struct AlwaysSucceed;
+        impl AsyncNode<()> for AlwaysSucceed {
+            type State = ();
+            async fn init(&self) {}
+            async fn step(&mut self, (): (), (): ()) -> Outcome<()> {
+                Outcome::Success(())
+            }
+        }
+
+        let mut par = AsyncParallel::<(), ()>::new(
+            vec![Box::new(AlwaysSucceed), Box::new(AlwaysSucceed)],
+            ParallelPolicy::RequireAll,
+        );
+        let _ = par.step(vec![()], ()).await;
+    }
+
+    #[tokio::test]
+    #[should_panic(expected = "ConcurrentAsyncParallel::step")]
+    async fn concurrent_async_parallel_panics_on_state_length_mismatch() {
+        use xform::ParallelPolicy;
+        use xform::async_composite::ConcurrentAsyncParallel;
+
+        struct AlwaysSucceed;
+        impl AsyncNode<()> for AlwaysSucceed {
+            type State = ();
+            async fn init(&self) {}
+            async fn step(&mut self, (): (), (): ()) -> Outcome<()> {
+                Outcome::Success(())
+            }
+        }
+
+        let mut par = ConcurrentAsyncParallel::<(), ()>::new(
+            vec![Box::new(AlwaysSucceed), Box::new(AlwaysSucceed)],
+            ParallelPolicy::RequireAll,
+        );
+        let _ = par.step(vec![()], ()).await;
+    }
+
+    #[tokio::test]
+    async fn async_sequence_and_selector_reset_children_on_interrupted() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use xform::async_composite::{AsyncSelector, AsyncSequence};
+
+        struct TrackedChild {
+            outcome_mode: u8, // 0 = succeed, 1 = fail, 2 = interrupt
+            resets: Arc<AtomicUsize>,
+            interrupts: Arc<AtomicUsize>,
+            steps: Arc<AtomicUsize>,
+        }
+
+        impl AsyncNode<()> for TrackedChild {
+            type State = ();
+            async fn init(&self) {}
+            async fn step(&mut self, (): (), (): ()) -> Outcome<()> {
+                self.steps.fetch_add(1, Ordering::SeqCst);
+                match self.outcome_mode {
+                    0 => Outcome::Success(()),
+                    1 => Outcome::Failure(()),
+                    _ => Outcome::Interrupted(()),
+                }
+            }
+            async fn reset(&mut self) {
+                self.resets.fetch_add(1, Ordering::SeqCst);
+            }
+            async fn interrupt(&mut self) {
+                self.interrupts.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+
+        // AsyncSequence: child 0 succeeds, child 1 interrupts -> both reset, current resets to 0.
+        let r0 = Arc::new(AtomicUsize::new(0));
+        let i0 = Arc::new(AtomicUsize::new(0));
+        let s0 = Arc::new(AtomicUsize::new(0));
+        let r1 = Arc::new(AtomicUsize::new(0));
+        let i1 = Arc::new(AtomicUsize::new(0));
+        let s1 = Arc::new(AtomicUsize::new(0));
+
+        let mut seq = AsyncSequence::<(), ()>::new(vec![
+            Box::new(TrackedChild {
+                outcome_mode: 0,
+                resets: Arc::clone(&r0),
+                interrupts: Arc::clone(&i0),
+                steps: Arc::clone(&s0),
+            }),
+            Box::new(TrackedChild {
+                outcome_mode: 2,
+                resets: Arc::clone(&r1),
+                interrupts: Arc::clone(&i1),
+                steps: Arc::clone(&s1),
+            }),
+        ]);
+
+        assert!(seq.step((), ()).await.is_interrupted());
+        assert_eq!(r0.load(Ordering::SeqCst), 1);
+        assert_eq!(r1.load(Ordering::SeqCst), 1);
+        assert_eq!(i0.load(Ordering::SeqCst), 0);
+        assert_eq!(i1.load(Ordering::SeqCst), 0);
+        // Next step starts from child 0 again (current == 0).
+        assert!(seq.step((), ()).await.is_interrupted());
+        assert_eq!(s0.load(Ordering::SeqCst), 2);
+
+        // AsyncSelector: child 0 fails, child 1 interrupts -> both reset, current resets to 0.
+        let sr0 = Arc::new(AtomicUsize::new(0));
+        let si0 = Arc::new(AtomicUsize::new(0));
+        let ss0 = Arc::new(AtomicUsize::new(0));
+        let sr1 = Arc::new(AtomicUsize::new(0));
+        let si1 = Arc::new(AtomicUsize::new(0));
+        let ss1 = Arc::new(AtomicUsize::new(0));
+
+        let mut sel = AsyncSelector::<(), ()>::new(vec![
+            Box::new(TrackedChild {
+                outcome_mode: 1,
+                resets: Arc::clone(&sr0),
+                interrupts: Arc::clone(&si0),
+                steps: Arc::clone(&ss0),
+            }),
+            Box::new(TrackedChild {
+                outcome_mode: 2,
+                resets: Arc::clone(&sr1),
+                interrupts: Arc::clone(&si1),
+                steps: Arc::clone(&ss1),
+            }),
+        ]);
+
+        assert!(sel.step((), ()).await.is_interrupted());
+        assert_eq!(sr0.load(Ordering::SeqCst), 1);
+        assert_eq!(sr1.load(Ordering::SeqCst), 1);
+        assert_eq!(si0.load(Ordering::SeqCst), 0);
+        assert_eq!(si1.load(Ordering::SeqCst), 0);
+        assert!(sel.step((), ()).await.is_interrupted());
+        assert_eq!(ss0.load(Ordering::SeqCst), 2);
     }
 }
 
@@ -1330,4 +1492,228 @@ mod scheduler_tests {
         assert!(results.is_empty(), "item yielded again — not in results");
         assert!(!sched.is_empty(), "yielded item re-enqueued");
     }
+}
+
+// ---- Phase 0 tests (F2, F3, F4, F5, F6) ----
+
+#[test]
+fn parallel_require_n_handles_k_gt_n_and_zero() {
+    let mut par_fail: Parallel<i32, i32> = Parallel::new(
+        vec![Box::new(AddToState(1)), Box::new(AddToState(2))],
+        ParallelPolicy::RequireN(5),
+    );
+    let s = par_fail.init();
+    assert!(par_fail.step(s, 0).is_failure());
+
+    let mut par_zero: Parallel<i32, i32> =
+        Parallel::new(vec![Box::new(AlwaysFail)], ParallelPolicy::RequireN(0));
+    let s = par_zero.init();
+    assert!(par_zero.step(s, 0).is_success());
+}
+
+#[test]
+#[should_panic(expected = "Parallel::step")]
+fn parallel_panics_on_state_length_mismatch() {
+    let mut par: Parallel<i32, i32> = Parallel::new(
+        vec![Box::new(AddToState(1)), Box::new(AddToState(2))],
+        ParallelPolicy::RequireAll,
+    );
+    let _ = par.step(vec![0], 0);
+}
+
+#[test]
+fn transducer_then_chains_three_plus_left_to_right() {
+    use xform::{TransducerExt, compose};
+
+    // Order matters: filter evens -> double -> add 1 -> take 2 -> format as string.
+    // Input:  [1, 2, 3, 4, 5, 6]
+    // Filter: [2, 4, 6]
+    // Map*2:  [4, 8, 12]
+    // Map+1:  [5, 9, 13]
+    // Take 2: [5, 9]
+    // Map str: ["5", "9"]
+    let pipeline = Filter(|x: &i32| x % 2 == 0)
+        .then(Map(|x: i32| x * 2))
+        .then(Map(|x: i32| x + 1))
+        .then(Take(2))
+        .then(Map(|x: i32| x.to_string()));
+
+    let result = transduce(pipeline.apply(VecSink::new()), [1, 2, 3, 4, 5, 6]);
+    assert_eq!(result, vec!["5".to_string(), "9".to_string()]);
+
+    // Verify standalone compose() has the same left-to-right order.
+    let composed = compose(Map(|x: i32| x + 1), Map(|x: i32| x * 10));
+    let result = transduce(composed.apply(VecSink::new()), [1, 2, 3]);
+    assert_eq!(result, vec![20, 30, 40]);
+}
+
+#[test]
+fn transducers_accept_stateful_fn_mut_closures() {
+    let mut map_calls = 0usize;
+    let mapped = transduce(
+        Map(|x: i32| {
+            map_calls += 1;
+            x + i32::try_from(map_calls).unwrap()
+        })
+        .apply(VecSink::new()),
+        [10, 20, 30],
+    );
+    assert_eq!(mapped, vec![11, 22, 33]);
+    assert_eq!(map_calls, 3);
+
+    let mut filter_calls = 0usize;
+    let filtered = transduce(
+        Filter(|_: &i32| {
+            filter_calls += 1;
+            filter_calls % 2 == 1
+        })
+        .apply(VecSink::new()),
+        [10, 20, 30, 40],
+    );
+    assert_eq!(filtered, vec![10, 30]);
+
+    let mut scan_calls = 0i32;
+    let scanned = transduce(
+        Scan {
+            init: 0i32,
+            f: |acc, x: i32| {
+                scan_calls += 1;
+                acc + x + scan_calls
+            },
+        }
+        .apply(VecSink::new()),
+        [1, 1, 1],
+    );
+    assert_eq!(scanned, vec![2, 5, 9]);
+
+    let mut tw_calls = 0usize;
+    let taken = transduce(
+        TakeWhile(|_: &i32| {
+            tw_calls += 1;
+            tw_calls <= 2
+        })
+        .apply(VecSink::new()),
+        [10, 20, 30, 40],
+    );
+    assert_eq!(taken, vec![10, 20]);
+
+    let mut fm_calls = 0i32;
+    let expanded = transduce(
+        FlatMap(|x: i32| {
+            fm_calls += 1;
+            [x, fm_calls]
+        })
+        .apply(VecSink::new()),
+        [10, 20],
+    );
+    assert_eq!(expanded, vec![10, 1, 20, 2]);
+}
+
+#[test]
+fn unit_result_custom_error_map_err_and_or_else_err() {
+    use std::convert::Infallible;
+
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    struct ErrA(u32);
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    struct ErrB(&'static str);
+
+    let failed: UnitResult<i32, i32, ErrA> = UnitResult::Fail(7, ErrA(404));
+
+    // Error-preserving or_else infers ErrA without type annotation on the result.
+    let recovered_same = failed.clone().or_else(|s, _| UnitResult::Emit(s + 1, 99));
+    assert_eq!(recovered_same, UnitResult::Emit(8, 99));
+
+    // map_err transforms Fail(s, ErrA) -> Fail(s, ErrB) and preserves non-Fail variants.
+    let mapped_err: UnitResult<i32, i32, ErrB> = failed.clone().map_err(|_| ErrB("not found"));
+    assert_eq!(mapped_err, UnitResult::Fail(7, ErrB("not found")));
+
+    let emitted: UnitResult<i32, i32, ErrA> = UnitResult::Emit(3, 42);
+    assert_eq!(
+        emitted.clone().map_err(|_| ErrB("unused")),
+        UnitResult::Emit(3, 42)
+    );
+
+    // or_else_err converts error type E -> E2 (including Infallible).
+    let recovered_infallible: UnitResult<i32, i32, Infallible> = failed
+        .clone()
+        .or_else_err(|s, e| UnitResult::Emit(s + 1, i32::try_from(e.0).unwrap()));
+    assert_eq!(recovered_infallible, UnitResult::Emit(8, 404));
+
+    let converted_fail: UnitResult<i32, i32, ErrB> = failed.or_else_err(|s, e| {
+        if e.0 == 500 {
+            UnitResult::Emit(s, 0)
+        } else {
+            UnitResult::Fail(s, ErrB("client error"))
+        }
+    });
+    assert_eq!(converted_fail, UnitResult::Fail(7, ErrB("client error")));
+
+    let untouched: UnitResult<i32, i32, ErrB> =
+        emitted.or_else_err(|s, _| UnitResult::Fail(s, ErrB("x")));
+    assert_eq!(untouched, UnitResult::Emit(3, 42));
+}
+
+#[test]
+fn state_polymorphic_leaf_nodes_work_in_typed_composites() {
+    use xform::{
+        Action, AlwaysFail as LeafFail, AlwaysSucceed as LeafSucceed, Condition, Wait, action,
+        condition,
+    };
+
+    #[derive(Debug, Default, Clone, PartialEq, Eq)]
+    struct RobotState {
+        log: Vec<&'static str>,
+        energy: i32,
+    }
+
+    // Sequence<i32, RobotState> directly embeds Condition, Wait, Action, AlwaysSucceed without NodeMapState.
+    let mut seq: Sequence<i32, RobotState> = Sequence::new(vec![
+        Box::new(condition(|x: &i32| *x > 0)),
+        Box::new(Wait::new(2)),
+        Box::new(action(|mut s: RobotState, x: i32| {
+            s.energy += x;
+            s.log.push("acted");
+            Outcome::Success(s)
+        })),
+        Box::new(LeafSucceed::new()),
+    ]);
+
+    // Tick 1: condition passes, Wait returns Running (1/2)
+    let r1 = seq.step(RobotState::default(), 10);
+    assert!(r1.is_running());
+    // Tick 2: Wait returns Running (2/2)
+    let r2 = seq.step(r1.take_state(), 10);
+    assert!(r2.is_running());
+    // Tick 3: Wait succeeds, Action runs, AlwaysSucceed runs -> Success
+    let r3 = seq.step(r2.take_state(), 10);
+    assert_eq!(
+        r3,
+        Outcome::Success(RobotState {
+            log: vec!["acted"],
+            energy: 10,
+        })
+    );
+
+    // Wait resets after completion and on explicit reset().
+    let mut wait: Wait<i32> = Wait::new(2);
+    assert_eq!(wait.step(0, ()), Outcome::Running(0));
+    wait.reset();
+    assert_eq!(wait.step(0, ()), Outcome::Running(0));
+    assert_eq!(wait.step(0, ()), Outcome::Running(0));
+    assert_eq!(wait.step(0, ()), Outcome::Success(0));
+    // Re-armed after completion:
+    assert_eq!(wait.step(0, ()), Outcome::Running(0));
+
+    // Wait::new(0) succeeds immediately.
+    let mut wait0: Wait = Wait::new(0);
+    assert_eq!(wait0.step((), ()), Outcome::Success(()));
+
+    // AlwaysFail & Condition with default S = () and stateful Action.
+    let mut sel: Selector<i32, i32> = Selector::new(vec![
+        Box::new(LeafFail::new()),
+        Box::new(Condition::new(|x: &i32| *x == 99)),
+        Box::new(Action::new(|s: i32, x: i32| Outcome::Success(s + x))),
+    ]);
+    assert_eq!(sel.step(1, 5), Outcome::Success(6));
 }

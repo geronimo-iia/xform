@@ -32,8 +32,14 @@ pub mod unit_result;
 pub use async_composite::{AsyncParallel, AsyncSelector, AsyncSequence, ConcurrentAsyncParallel};
 pub use composite::{Parallel, Selector, Sequence};
 pub use decorator::{Inverter, NodeMapState, Repeat};
-pub use node::{DynNode, Node, Outcome, ParallelPolicy};
+pub use node::{
+    Action, AlwaysFail, AlwaysSucceed, Condition, DynNode, Node, Outcome, ParallelPolicy, Wait,
+    action, condition,
+};
 pub use reducer::{Reducer, Step, transduce};
 pub use scheduler::{SchedulerHandle, SimpleScheduler, YieldToken};
-pub use transducer::{Filter, FlatMap, Map, Scan, Take, TakeWhile, Transducer, ZipReducer};
+pub use transducer::{
+    Compose, Filter, FlatMap, Map, Scan, Take, TakeWhile, Transducer, TransducerExt, ZipReducer,
+    compose,
+};
 pub use unit_result::{UnitError, UnitResult};

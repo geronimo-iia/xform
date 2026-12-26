@@ -1,22 +1,35 @@
 //! `AsyncNode` trait and its object-safe `DynAsyncNode` companion (feature `async-nodes`).
+use std::future::Future;
+
 use crate::node::Outcome;
 
 /// Leaf node trait for nodes whose `step` awaits internally (feature `async-nodes`).
 ///
+/// Uses native RPITIT (`-> impl Future + Send`) for zero-allocation static dispatch.
 /// `DynAsyncNode` is the object-safe companion — see `async_composite` for composites.
-#[async_trait::async_trait]
 pub trait AsyncNode<Stimulus: Send>: Send {
     /// Owned state threaded through each async tick.
     type State: Send;
 
     /// Construct the initial state for this node.
-    async fn init(&self) -> Self::State;
+    fn init(&self) -> impl Future<Output = Self::State> + Send;
+
     /// Advance one async tick; returns the updated state wrapped in an `Outcome`.
-    async fn step(&mut self, state: Self::State, input: Stimulus) -> Outcome<Self::State>;
+    fn step(
+        &mut self,
+        state: Self::State,
+        input: Stimulus,
+    ) -> impl Future<Output = Outcome<Self::State>> + Send;
+
     /// Reset internal position back to the start (default: no-op).
-    async fn reset(&mut self) {}
+    fn reset(&mut self) -> impl Future<Output = ()> + Send {
+        async {}
+    }
+
     /// Abort any running work mid-tick (default: no-op).
-    async fn interrupt(&mut self) {}
+    fn interrupt(&mut self) -> impl Future<Output = ()> + Send {
+        async {}
+    }
 }
 
 /// Object-safe async companion for `AsyncNode`. Used by async composites.
@@ -53,10 +66,10 @@ where
     }
 
     async fn dyn_async_reset(&mut self) {
-        self.reset().await
+        self.reset().await;
     }
 
     async fn dyn_async_interrupt(&mut self) {
-        self.interrupt().await
+        self.interrupt().await;
     }
 }

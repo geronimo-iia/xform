@@ -1,6 +1,8 @@
 //! `UnitResult` monad with `and_then`/`map`/`or_else`.
 
-/// Error type carried by a failed unit step.
+use std::fmt;
+
+/// Error type carried by a failed unit step by default.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnitError {
     /// Human-readable description of the failure.
@@ -16,19 +18,27 @@ impl UnitError {
     }
 }
 
-/// The result of one unit step: carries state `S` and optional output `O`.
+impl fmt::Display for UnitError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for UnitError {}
+
+/// The result of one unit step: carries state `S`, optional output `O`, and error `E`.
 ///
 /// Variants:
 /// - `Emit(S, O)` — step produced output; continue
 /// - `Silent(S)` — step consumed input without producing output; continue
 /// - `Done(S, Option<O>)` — step signals termination (with optional final output)
-/// - `Fail(S, UnitError)` — step failed; error recovery possible via `or_else`
+/// - `Fail(S, E)` — step failed; error recovery possible via `or_else`
 /// - `Yield(S, YieldToken)` — step suspends; scheduler resumes when token is signalled
 /// - `FlatEmit(S, Vec<O>)` — step produced multiple outputs; use `flat_map_emit` to reduce
 ///
 /// `PartialEq`: two `Yield` variants are equal iff their states are equal (token ignored).
 /// `Clone`: clones the `YieldToken` (shared readiness flag — both clones see the resume).
-pub enum UnitResult<S, O> {
+pub enum UnitResult<S, O, E = UnitError> {
     /// Step produced one output item; processing continues.
     Emit(S, O),
     /// Step consumed input without producing output; processing continues.
@@ -36,14 +46,14 @@ pub enum UnitResult<S, O> {
     /// Step signals end-of-stream; carries an optional final output.
     Done(S, Option<O>),
     /// Step failed; error recovery possible via `or_else`.
-    Fail(S, UnitError),
+    Fail(S, E),
     /// Step suspends until the scheduler signals the `YieldToken`.
     Yield(S, crate::scheduler::YieldToken),
     /// Step produced multiple output items; use `flat_map_emit` to reduce.
     FlatEmit(S, Vec<O>),
 }
 
-impl<S: Clone, O: Clone> Clone for UnitResult<S, O> {
+impl<S: Clone, O: Clone, E: Clone> Clone for UnitResult<S, O, E> {
     fn clone(&self) -> Self {
         match self {
             UnitResult::Emit(s, o) => UnitResult::Emit(s.clone(), o.clone()),
@@ -56,7 +66,7 @@ impl<S: Clone, O: Clone> Clone for UnitResult<S, O> {
     }
 }
 
-impl<S: PartialEq, O: PartialEq> PartialEq for UnitResult<S, O> {
+impl<S: PartialEq, O: PartialEq, E: PartialEq> PartialEq for UnitResult<S, O, E> {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
             (UnitResult::Emit(s1, o1), UnitResult::Emit(s2, o2)) => s1 == s2 && o1 == o2,
@@ -70,10 +80,10 @@ impl<S: PartialEq, O: PartialEq> PartialEq for UnitResult<S, O> {
     }
 }
 
-impl<S: Eq, O: Eq> Eq for UnitResult<S, O> {}
+impl<S: Eq, O: Eq, E: Eq> Eq for UnitResult<S, O, E> {}
 
-impl<S: std::fmt::Debug, O: std::fmt::Debug> std::fmt::Debug for UnitResult<S, O> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl<S: fmt::Debug, O: fmt::Debug, E: fmt::Debug> fmt::Debug for UnitResult<S, O, E> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             UnitResult::Emit(s, o) => write!(f, "Emit({s:?}, {o:?})"),
             UnitResult::Silent(s) => write!(f, "Silent({s:?})"),
@@ -85,11 +95,11 @@ impl<S: std::fmt::Debug, O: std::fmt::Debug> std::fmt::Debug for UnitResult<S, O
     }
 }
 
-impl<S, O> UnitResult<S, O> {
+impl<S, O, E> UnitResult<S, O, E> {
     // --- Functor ---
 
-    /// Map over the output value. Takes `Fn` (not `FnOnce`) to support `FlatEmit` items.
-    pub fn map<O2>(self, f: impl Fn(O) -> O2) -> UnitResult<S, O2> {
+    /// Map over the output value(s). Takes `FnMut` to support `FlatEmit` items.
+    pub fn map<O2>(self, mut f: impl FnMut(O) -> O2) -> UnitResult<S, O2, E> {
         match self {
             UnitResult::Emit(s, o) => UnitResult::Emit(s, f(o)),
             UnitResult::Silent(s) => UnitResult::Silent(s),
@@ -103,7 +113,7 @@ impl<S, O> UnitResult<S, O> {
     }
 
     /// Map the state component, preserving the variant and any carried output values.
-    pub fn map_state<S2>(self, f: impl FnOnce(S) -> S2) -> UnitResult<S2, O> {
+    pub fn map_state<S2>(self, f: impl FnOnce(S) -> S2) -> UnitResult<S2, O, E> {
         match self {
             UnitResult::Emit(s, o) => UnitResult::Emit(f(s), o),
             UnitResult::Silent(s) => UnitResult::Silent(f(s)),
@@ -114,11 +124,29 @@ impl<S, O> UnitResult<S, O> {
         }
     }
 
+    /// Map the error component, preserving all non-`Fail` variants unchanged.
+    pub fn map_err<E2>(self, f: impl FnOnce(E) -> E2) -> UnitResult<S, O, E2> {
+        match self {
+            UnitResult::Emit(s, o) => UnitResult::Emit(s, o),
+            UnitResult::Silent(s) => UnitResult::Silent(s),
+            UnitResult::Done(s, o) => UnitResult::Done(s, o),
+            UnitResult::Fail(s, e) => UnitResult::Fail(s, f(e)),
+            UnitResult::Yield(s, t) => UnitResult::Yield(s, t),
+            UnitResult::FlatEmit(s, items) => UnitResult::FlatEmit(s, items),
+        }
+    }
+
     // --- Monad ---
 
-    /// Chain: if this step emitted, feed state + output to `f`.
-    /// Propagates Silent/Done/Fail/Yield/FlatEmit unchanged.
-    pub fn and_then<O2>(self, f: impl FnOnce(S, O) -> UnitResult<S, O2>) -> UnitResult<S, O2> {
+    /// Single-`Emit` bind: if this step emitted a single item, feed state + output to `f`.
+    ///
+    /// Propagates `Silent`, `Fail`, and `Yield` unchanged. `Done(s, _)` becomes `Done(s, None)`
+    /// because the output type changes from `O` to `O2`; `FlatEmit(s, _)` becomes `Silent(s)`
+    /// (use [`UnitResult::flat_map_emit`] to bind multi-item emissions).
+    pub fn and_then<O2>(
+        self,
+        f: impl FnOnce(S, O) -> UnitResult<S, O2, E>,
+    ) -> UnitResult<S, O2, E> {
         match self {
             UnitResult::Emit(s, o) => f(s, o),
             UnitResult::Silent(s) => UnitResult::Silent(s),
@@ -132,11 +160,31 @@ impl<S, O> UnitResult<S, O> {
 
     // --- MonadError ---
 
-    /// Recover from failure (BT Selector semantics: try fallback on Failure).
-    pub fn or_else(self, f: impl FnOnce(S, UnitError) -> UnitResult<S, O>) -> UnitResult<S, O> {
+    /// Recover from failure (BT Selector semantics: try fallback on `Fail`),
+    /// preserving the error type `E` so terminal recoveries (`Emit`, `Silent`, `Done`)
+    /// infer `E` without extra type annotations.
+    ///
+    /// To change the error type during recovery, see [`UnitResult::or_else_err`].
+    pub fn or_else(self, f: impl FnOnce(S, E) -> UnitResult<S, O, E>) -> UnitResult<S, O, E> {
         match self {
             UnitResult::Fail(s, e) => f(s, e),
             other => other,
+        }
+    }
+
+    /// Recover from failure while converting the error type from `E` to `E2`
+    /// (for example, to `std::convert::Infallible` after infallible recovery).
+    pub fn or_else_err<E2>(
+        self,
+        f: impl FnOnce(S, E) -> UnitResult<S, O, E2>,
+    ) -> UnitResult<S, O, E2> {
+        match self {
+            UnitResult::Emit(s, o) => UnitResult::Emit(s, o),
+            UnitResult::Silent(s) => UnitResult::Silent(s),
+            UnitResult::Done(s, o) => UnitResult::Done(s, o),
+            UnitResult::Fail(s, e) => f(s, e),
+            UnitResult::Yield(s, t) => UnitResult::Yield(s, t),
+            UnitResult::FlatEmit(s, items) => UnitResult::FlatEmit(s, items),
         }
     }
 
@@ -146,8 +194,8 @@ impl<S, O> UnitResult<S, O> {
     /// Other variants pass through unchanged.
     pub fn flat_map_emit<O2>(
         self,
-        f: impl FnOnce(S, Vec<O>) -> UnitResult<S, O2>,
-    ) -> UnitResult<S, O2> {
+        f: impl FnOnce(S, Vec<O>) -> UnitResult<S, O2, E>,
+    ) -> UnitResult<S, O2, E> {
         match self {
             UnitResult::FlatEmit(s, items) => f(s, items),
             UnitResult::Emit(s, o) => f(s, vec![o]),

@@ -19,7 +19,6 @@ impl<Stim: Send, S: Send> AsyncSequence<Stim, S> {
     }
 }
 
-#[async_trait::async_trait]
 impl<Stim, S> AsyncNode<Stim> for AsyncSequence<Stim, S>
 where
     Stim: Send + Clone,
@@ -50,7 +49,7 @@ where
                 Outcome::Interrupted(s2) => {
                     self.current = 0;
                     for child in &mut self.children {
-                        child.dyn_async_interrupt().await;
+                        child.dyn_async_reset().await;
                     }
                     return Outcome::Interrupted(s2);
                 }
@@ -90,7 +89,6 @@ impl<Stim: Send, S: Send> AsyncSelector<Stim, S> {
     }
 }
 
-#[async_trait::async_trait]
 impl<Stim, S> AsyncNode<Stim> for AsyncSelector<Stim, S>
 where
     Stim: Send + Clone,
@@ -121,7 +119,7 @@ where
                 Outcome::Interrupted(s2) => {
                     self.current = 0;
                     for child in &mut self.children {
-                        child.dyn_async_interrupt().await;
+                        child.dyn_async_reset().await;
                     }
                     return Outcome::Interrupted(s2);
                 }
@@ -163,7 +161,6 @@ impl<Stim: Send, S: Send> AsyncParallel<Stim, S> {
     }
 }
 
-#[async_trait::async_trait]
 impl<Stim, S> AsyncNode<Stim> for AsyncParallel<Stim, S>
 where
     Stim: Send + Clone,
@@ -181,16 +178,22 @@ where
 
     async fn step(&mut self, states: Vec<S>, input: Stim) -> Outcome<Vec<S>> {
         let n = self.children.len();
+        assert_eq!(
+            states.len(),
+            n,
+            "AsyncParallel::step: states length ({}) does not match children length ({n})",
+            states.len()
+        );
         let mut outcomes: Vec<Outcome<S>> = Vec::with_capacity(n);
 
         for (s, child) in states.into_iter().zip(self.children.iter_mut()) {
             outcomes.push(child.dyn_async_step(s, input.clone()).await);
         }
 
-        let interrupted = outcomes.iter().any(|o| o.is_interrupted());
+        let interrupted = outcomes.iter().any(Outcome::is_interrupted);
         let successes = outcomes.iter().filter(|o| o.is_success()).count();
         let failures = outcomes.iter().filter(|o| o.is_failure()).count();
-        let new_states: Vec<S> = outcomes.into_iter().map(|o| o.take_state()).collect();
+        let new_states: Vec<S> = outcomes.into_iter().map(Outcome::take_state).collect();
 
         if interrupted {
             for child in &mut self.children {
@@ -219,10 +222,12 @@ where
                 }
             }
             ParallelPolicy::RequireN(k) => {
-                if successes >= k {
+                if k == 0 {
                     Outcome::Success(new_states)
-                } else if failures > n - k {
+                } else if k > n || failures > n - k {
                     Outcome::Failure(new_states)
+                } else if successes >= k {
+                    Outcome::Success(new_states)
                 } else {
                     Outcome::Running(new_states)
                 }
@@ -262,7 +267,6 @@ impl<Stim: Send, S: Send> ConcurrentAsyncParallel<Stim, S> {
     }
 }
 
-#[async_trait::async_trait]
 impl<Stim, S> AsyncNode<Stim> for ConcurrentAsyncParallel<Stim, S>
 where
     Stim: Send + Clone,
@@ -276,6 +280,12 @@ where
 
     async fn step(&mut self, states: Vec<S>, input: Stim) -> Outcome<Vec<S>> {
         let n = self.children.len();
+        assert_eq!(
+            states.len(),
+            n,
+            "ConcurrentAsyncParallel::step: states length ({}) does not match children length ({n})",
+            states.len()
+        );
         let futures: Vec<_> = self
             .children
             .iter_mut()
@@ -284,10 +294,10 @@ where
             .collect();
         let outcomes: Vec<Outcome<S>> = join_all(futures).await;
 
-        let interrupted = outcomes.iter().any(|o| o.is_interrupted());
+        let interrupted = outcomes.iter().any(Outcome::is_interrupted);
         let successes = outcomes.iter().filter(|o| o.is_success()).count();
         let failures = outcomes.iter().filter(|o| o.is_failure()).count();
-        let new_states: Vec<S> = outcomes.into_iter().map(|o| o.take_state()).collect();
+        let new_states: Vec<S> = outcomes.into_iter().map(Outcome::take_state).collect();
 
         if interrupted {
             for child in &mut self.children {
@@ -316,10 +326,12 @@ where
                 }
             }
             ParallelPolicy::RequireN(k) => {
-                if successes >= k {
+                if k == 0 {
                     Outcome::Success(new_states)
-                } else if failures > n - k {
+                } else if k > n || failures > n - k {
                     Outcome::Failure(new_states)
+                } else if successes >= k {
+                    Outcome::Success(new_states)
                 } else {
                     Outcome::Running(new_states)
                 }

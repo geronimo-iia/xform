@@ -1,4 +1,7 @@
-//! `Node` trait, `Outcome`, `ParallelPolicy`, and `DynNode` companion.
+//! `Node` trait, `Outcome`, `ParallelPolicy`, `DynNode`, and built-in leaf nodes.
+
+use std::fmt;
+use std::marker::PhantomData;
 
 /// Outcome of one behavior tree tick.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -115,4 +118,232 @@ pub enum ParallelPolicy {
     RequireOne,
     /// N children must succeed.
     RequireN(usize),
+}
+
+// ---- Built-in state-polymorphic leaf nodes ----
+
+/// Leaf node that succeeds when `pred(&stimulus)` is `true` and fails otherwise.
+///
+/// State-polymorphic (`S` defaults to `()`), so it fits directly inside any
+/// `Sequence<Stim, S>` or `Selector<Stim, S>` without `NodeMapState`.
+pub struct Condition<F, S = ()> {
+    pred: F,
+    _state: PhantomData<fn() -> S>,
+}
+
+impl<F, S> Condition<F, S> {
+    /// Construct a `Condition` leaf node from a predicate closure.
+    pub fn new(pred: F) -> Self {
+        Condition {
+            pred,
+            _state: PhantomData,
+        }
+    }
+}
+
+/// Construct a state-polymorphic [`Condition`] leaf node from a predicate closure.
+pub fn condition<F, S>(pred: F) -> Condition<F, S> {
+    Condition::new(pred)
+}
+
+impl<Stim, F, S> Node<Stim> for Condition<F, S>
+where
+    F: FnMut(&Stim) -> bool,
+    S: Default,
+{
+    type State = S;
+
+    fn init(&self) -> S {
+        S::default()
+    }
+
+    fn step(&mut self, state: S, input: Stim) -> Outcome<S> {
+        if (self.pred)(&input) {
+            Outcome::Success(state)
+        } else {
+            Outcome::Failure(state)
+        }
+    }
+}
+
+/// Leaf node wrapping a state-transforming closure `FnMut(S, Stim) -> Outcome<S>`.
+pub struct Action<F, S = ()> {
+    f: F,
+    _state: PhantomData<fn(S) -> S>,
+}
+
+impl<F, S> Action<F, S> {
+    /// Construct an `Action` leaf node from a step closure.
+    pub fn new(f: F) -> Self {
+        Action {
+            f,
+            _state: PhantomData,
+        }
+    }
+}
+
+/// Construct a state-polymorphic [`Action`] leaf node from a step closure.
+pub fn action<F, S>(f: F) -> Action<F, S> {
+    Action::new(f)
+}
+
+impl<Stim, F, S> Node<Stim> for Action<F, S>
+where
+    F: FnMut(S, Stim) -> Outcome<S>,
+    S: Default,
+{
+    type State = S;
+
+    fn init(&self) -> S {
+        S::default()
+    }
+
+    fn step(&mut self, state: S, input: Stim) -> Outcome<S> {
+        (self.f)(state, input)
+    }
+}
+
+/// State-polymorphic leaf node that always returns `Outcome::Success(state)`.
+pub struct AlwaysSucceed<S = ()>(PhantomData<fn() -> S>);
+
+impl<S> AlwaysSucceed<S> {
+    /// Construct an `AlwaysSucceed` leaf node.
+    #[must_use]
+    pub fn new() -> Self {
+        AlwaysSucceed(PhantomData)
+    }
+}
+
+impl<S> Default for AlwaysSucceed<S> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<S> Clone for AlwaysSucceed<S> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<S> Copy for AlwaysSucceed<S> {}
+
+impl<S> fmt::Debug for AlwaysSucceed<S> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("AlwaysSucceed")
+    }
+}
+
+impl<Stim, S: Default> Node<Stim> for AlwaysSucceed<S> {
+    type State = S;
+
+    fn init(&self) -> S {
+        S::default()
+    }
+
+    fn step(&mut self, state: S, _input: Stim) -> Outcome<S> {
+        Outcome::Success(state)
+    }
+}
+
+/// State-polymorphic leaf node that always returns `Outcome::Failure(state)`.
+pub struct AlwaysFail<S = ()>(PhantomData<fn() -> S>);
+
+impl<S> AlwaysFail<S> {
+    /// Construct an `AlwaysFail` leaf node.
+    #[must_use]
+    pub fn new() -> Self {
+        AlwaysFail(PhantomData)
+    }
+}
+
+impl<S> Default for AlwaysFail<S> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<S> Clone for AlwaysFail<S> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<S> Copy for AlwaysFail<S> {}
+
+impl<S> fmt::Debug for AlwaysFail<S> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("AlwaysFail")
+    }
+}
+
+impl<Stim, S: Default> Node<Stim> for AlwaysFail<S> {
+    type State = S;
+
+    fn init(&self) -> S {
+        S::default()
+    }
+
+    fn step(&mut self, state: S, _input: Stim) -> Outcome<S> {
+        Outcome::Failure(state)
+    }
+}
+
+/// State-polymorphic leaf node that returns `Outcome::Running` for `ticks` steps,
+/// then `Outcome::Success` on the following step.
+///
+/// Resets its internal tick counter upon completing or when [`Node::reset`] is called.
+/// A `ticks` value of `0` succeeds immediately on the first step.
+pub struct Wait<S = ()> {
+    ticks: usize,
+    elapsed: usize,
+    _state: PhantomData<fn() -> S>,
+}
+
+impl<S> Wait<S> {
+    /// Construct a `Wait` leaf node that returns `Running` for `ticks` steps before succeeding.
+    #[must_use]
+    pub fn new(ticks: usize) -> Self {
+        Wait {
+            ticks,
+            elapsed: 0,
+            _state: PhantomData,
+        }
+    }
+
+    /// Reset the elapsed tick counter back to `0`.
+    pub fn reset(&mut self) {
+        self.elapsed = 0;
+    }
+}
+
+impl<S> fmt::Debug for Wait<S> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Wait")
+            .field("ticks", &self.ticks)
+            .field("elapsed", &self.elapsed)
+            .finish()
+    }
+}
+
+impl<Stim, S: Default> Node<Stim> for Wait<S> {
+    type State = S;
+
+    fn init(&self) -> S {
+        S::default()
+    }
+
+    fn step(&mut self, state: S, _input: Stim) -> Outcome<S> {
+        if self.elapsed < self.ticks {
+            self.elapsed += 1;
+            Outcome::Running(state)
+        } else {
+            self.elapsed = 0;
+            Outcome::Success(state)
+        }
+    }
+
+    fn reset(&mut self) {
+        self.elapsed = 0;
+    }
 }
