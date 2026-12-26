@@ -1,38 +1,155 @@
 //! Cancellation support for drivers via `CancellationToken` / `CancellationHandle`.
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(feature = "async")]
+use std::sync::{Mutex, Weak};
 
 use crate::reducer::{Reducer, Step};
 
-/// Checked by driver before each step. Created via `CancellationToken::new()`.
-pub struct CancellationToken(Arc<AtomicBool>);
+struct CancellationNode {
+    flag: AtomicBool,
+    parent: Option<Arc<CancellationNode>>,
+    #[cfg(feature = "async")]
+    notify: tokio::sync::Notify,
+    #[cfg(feature = "async")]
+    children: Mutex<Vec<Weak<CancellationNode>>>,
+}
 
-/// Caller-side handle. Call `cancel()` to stop a running driver.
-pub struct CancellationHandle(Arc<AtomicBool>);
+impl CancellationNode {
+    fn new(parent: Option<Arc<CancellationNode>>) -> Self {
+        Self {
+            flag: AtomicBool::new(false),
+            parent,
+            #[cfg(feature = "async")]
+            notify: tokio::sync::Notify::new(),
+            #[cfg(feature = "async")]
+            children: Mutex::new(Vec::new()),
+        }
+    }
+
+    #[cfg(feature = "async")]
+    fn live_children(&self) -> Vec<Arc<CancellationNode>> {
+        let mut guard = self
+            .children
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut live = Vec::with_capacity(guard.len());
+        guard.retain(|w| {
+            if let Some(arc) = w.upgrade() {
+                live.push(arc);
+                true
+            } else {
+                false
+            }
+        });
+        live
+    }
+
+    #[cfg(feature = "async")]
+    fn notify_subtree(&self) {
+        self.notify.notify_waiters();
+        let mut stack = self.live_children();
+        while let Some(node) = stack.pop() {
+            node.notify.notify_waiters();
+            stack.extend(node.live_children());
+        }
+    }
+}
+
+/// Checked by a driver before each step. Created via [`CancellationToken::new`] or
+/// [`CancellationToken::child`].
+#[derive(Clone)]
+pub struct CancellationToken(Arc<CancellationNode>);
+
+/// Caller-side handle. Call [`CancellationHandle::cancel`] to stop a running driver
+/// and any descendant child tokens.
+#[derive(Clone)]
+pub struct CancellationHandle(Arc<CancellationNode>);
 
 impl CancellationToken {
     /// Create a linked `(CancellationToken, CancellationHandle)` pair. Pass the token to the driver.
+    #[must_use]
     pub fn new() -> (CancellationToken, CancellationHandle) {
-        let flag = Arc::new(AtomicBool::new(false));
-        (CancellationToken(flag.clone()), CancellationHandle(flag))
+        let node = Arc::new(CancellationNode::new(None));
+        (
+            CancellationToken(Arc::clone(&node)),
+            CancellationHandle(node),
+        )
     }
 
-    /// Returns `true` if `cancel()` has been called on the paired handle.
+    /// Create a child `(CancellationToken, CancellationHandle)` pair linked to `self`.
+    ///
+    /// Cancelling `self` (or any ancestor) cancels this child token as well; cancelling
+    /// the returned child handle does **not** cancel `self` or sibling tokens.
+    #[must_use]
+    pub fn child(&self) -> (CancellationToken, CancellationHandle) {
+        let child = Arc::new(CancellationNode::new(Some(Arc::clone(&self.0))));
+        #[cfg(feature = "async")]
+        {
+            let mut guard = self
+                .0
+                .children
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            guard.retain(|w| w.strong_count() > 0);
+            guard.push(Arc::downgrade(&child));
+        }
+        (
+            CancellationToken(Arc::clone(&child)),
+            CancellationHandle(child),
+        )
+    }
+
+    /// Returns `true` if `cancel()` has been called on this token's handle or any ancestor.
+    ///
+    /// Lock-free: walks parent pointers with `Acquire` ordering.
+    #[must_use]
     pub fn is_cancelled(&self) -> bool {
-        self.0.load(Ordering::Acquire)
+        let mut cur: Option<&CancellationNode> = Some(&self.0);
+        while let Some(node) = cur {
+            if node.flag.load(Ordering::Acquire) {
+                return true;
+            }
+            cur = node.parent.as_deref();
+        }
+        false
+    }
+
+    /// Resolves immediately if already cancelled, or awaits cancellation of this token
+    /// or any ancestor with zero polling.
+    #[cfg(feature = "async")]
+    pub async fn cancelled(&self) {
+        if self.is_cancelled() {
+            return;
+        }
+        loop {
+            let mut notified = core::pin::pin!(self.0.notify.notified());
+            // Register waiter before re-checking flags so no concurrent cancel() can be missed.
+            notified.as_mut().enable();
+            if self.is_cancelled() {
+                return;
+            }
+            notified.await;
+            if self.is_cancelled() {
+                return;
+            }
+        }
     }
 }
 
 impl Default for CancellationToken {
     fn default() -> Self {
-        CancellationToken(Arc::new(AtomicBool::new(false)))
+        CancellationToken(Arc::new(CancellationNode::new(None)))
     }
 }
 
 impl CancellationHandle {
-    /// Signal cancellation. The driver stops before the next `step` call.
+    /// Signal cancellation. Any driver holding this token or a descendant stops before the
+    /// next step (and async waiters wake immediately under feature `async`).
     pub fn cancel(&self) {
-        self.0.store(true, Ordering::Release);
+        self.0.flag.store(true, Ordering::Release);
+        #[cfg(feature = "async")]
+        self.0.notify_subtree();
     }
 }
 

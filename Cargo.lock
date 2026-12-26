@@ -122,6 +122,7 @@ name = "xform"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "futures-core",
  "futures-util",
  "tokio",
 ]

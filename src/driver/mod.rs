@@ -41,7 +41,7 @@ pub mod batch;
 pub use batch::BatchDriver;
 
 pub mod multicast;
-pub use multicast::MulticastDriver;
+pub use multicast::{MulticastDriver, MulticastPolicy};
 
 #[cfg(feature = "channel")]
 pub mod channel;
@@ -51,4 +51,4 @@ pub use channel::{BoundedChannelDriver, ChannelDriver};
 #[cfg(feature = "async")]
 pub mod async_driver;
 #[cfg(feature = "async")]
-pub use async_driver::TokioChannelDriver;
+pub use async_driver::{BoundedTokioChannelDriver, StreamDriver, TokioChannelDriver};

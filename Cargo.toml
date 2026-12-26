@@ -13,16 +13,17 @@ categories = ["algorithms", "data-structures"]
 [features]
 default = []
 channel = []
-async = ["dep:tokio"]
+async = ["dep:tokio", "dep:futures-core"]
 async-nodes = ["dep:tokio", "dep:async-trait", "dep:futures-util"]
 
 [dependencies]
-tokio = { version = "1", features = ["sync", "rt"], optional = true }
+tokio = { version = "1", features = ["sync", "rt", "macros", "time"], optional = true }
 async-trait = { version = "0.1", optional = true }
+futures-core = { version = "0.3", default-features = false, optional = true }
 futures-util = { version = "0.3", optional = true }
 
 [dev-dependencies]
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
 
 [[example]]
 name = "06_async_nodes"

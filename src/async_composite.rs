@@ -1,7 +1,8 @@
-//! Async composite BT nodes: `AsyncSequence`, `AsyncSelector`, `AsyncParallel`, `ConcurrentAsyncParallel`.
+//! Async composite BT nodes: `AsyncSequence`, `AsyncSelector`, `AsyncParallel`,
+//! `ConcurrentAsyncParallel`, `ConcurrentAsyncRace`.
 use crate::async_node::{AsyncNode, DynAsyncNode};
 use crate::node::{Outcome, ParallelPolicy};
-use futures_util::future::join_all;
+use futures_util::future::{join_all, select_all};
 
 /// Async Sequence: await children left-to-right; abort on first `Failure`.
 pub struct AsyncSequence<Stim: Send, S: Send> {
@@ -335,6 +336,118 @@ where
                 } else {
                     Outcome::Running(new_states)
                 }
+            }
+        }
+    }
+
+    async fn reset(&mut self) {
+        for child in &mut self.children {
+            child.dyn_async_reset().await;
+        }
+    }
+
+    async fn interrupt(&mut self) {
+        for child in &mut self.children {
+            child.dyn_async_interrupt().await;
+        }
+    }
+}
+
+/// Concurrent Async Race: all children are polled concurrently via `select_all`, and the first
+/// child to complete resolves the tick.
+///
+/// Requires `S: Clone` so pre-tick sibling states are preserved when losing futures are dropped.
+/// The winning child updates its state slot in the returned `Vec<S>`:
+/// - On `Success` or `Failure`, losing siblings have `dyn_async_interrupt().await` and
+///   `dyn_async_reset().await` called before returning the terminal outcome.
+/// - On `Running`, the winning slot is updated and `Outcome::Running` is returned.
+/// - On `Interrupted`, losing siblings are interrupted, all children are reset, and
+///   `Outcome::Interrupted` is returned.
+/// - An empty race returns `Outcome::Failure(vec![])`.
+pub struct ConcurrentAsyncRace<Stim: Send, S: Send> {
+    children: Vec<Box<dyn DynAsyncNode<Stim, S>>>,
+}
+
+impl<Stim: Send, S: Send> ConcurrentAsyncRace<Stim, S> {
+    /// Construct a `ConcurrentAsyncRace` node from a list of competing children.
+    #[must_use]
+    pub fn new(children: Vec<Box<dyn DynAsyncNode<Stim, S>>>) -> Self {
+        ConcurrentAsyncRace { children }
+    }
+}
+
+impl<Stim, S> AsyncNode<Stim> for ConcurrentAsyncRace<Stim, S>
+where
+    Stim: Send + Clone,
+    S: Send + Clone,
+{
+    type State = Vec<S>;
+
+    async fn init(&self) -> Vec<S> {
+        join_all(self.children.iter().map(|c| c.dyn_async_init())).await
+    }
+
+    async fn step(&mut self, states: Vec<S>, input: Stim) -> Outcome<Vec<S>> {
+        let n = self.children.len();
+        assert_eq!(
+            states.len(),
+            n,
+            "ConcurrentAsyncRace::step: states length ({}) does not match children length ({n})",
+            states.len()
+        );
+        if n == 0 {
+            return Outcome::Failure(states);
+        }
+
+        let mut result_states = states.clone();
+        let (outcome, winner_idx) = {
+            let futures: Vec<_> = self
+                .children
+                .iter_mut()
+                .zip(states)
+                .map(|(child, s)| child.dyn_async_step(s, input.clone()))
+                .collect();
+            let (outcome, winner_idx, remaining) = select_all(futures).await;
+            drop(remaining);
+            (outcome, winner_idx)
+        };
+
+        match outcome {
+            Outcome::Success(s) => {
+                result_states[winner_idx] = s;
+                for (idx, child) in self.children.iter_mut().enumerate() {
+                    if idx != winner_idx {
+                        child.dyn_async_interrupt().await;
+                        child.dyn_async_reset().await;
+                    }
+                }
+                Outcome::Success(result_states)
+            }
+            Outcome::Failure(s) => {
+                result_states[winner_idx] = s;
+                for (idx, child) in self.children.iter_mut().enumerate() {
+                    if idx != winner_idx {
+                        child.dyn_async_interrupt().await;
+                        child.dyn_async_reset().await;
+                    }
+                }
+                Outcome::Failure(result_states)
+            }
+            Outcome::Running(s) => {
+                result_states[winner_idx] = s;
+                Outcome::Running(result_states)
+            }
+            Outcome::Interrupted(s) => {
+                result_states[winner_idx] = s;
+                for (idx, child) in self.children.iter_mut().enumerate() {
+                    if idx != winner_idx {
+                        child.dyn_async_interrupt().await;
+                    }
+                }
+                for child in &mut self.children {
+                    child.dyn_async_reset().await;
+                }
+                Outcome::Interrupted(result_states)
             }
         }
     }

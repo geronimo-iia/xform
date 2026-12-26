@@ -2437,3 +2437,743 @@ mod phase1_tests {
         assert_eq!(s2, Step::Done(Some(42)));
     }
 }
+
+// ============================================================================
+// Phase 2 tests: Hierarchical Cancellation, Bounded/Batched/Stream Drivers,
+// MulticastPolicy, Async BT Parity & Deterministic Cooldown
+// ============================================================================
+
+mod phase2_tests {
+    use core::time::Duration;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+
+    use xform::driver::{
+        CancellationToken, DriverExt, IterDriver, MulticastDriver, MulticastPolicy,
+    };
+    use xform::{
+        BtReducer, Clock, Collect, Cooldown, Node, Outcome, Reducer, Step, action, transduce,
+    };
+
+    // ---- Task 1: Hierarchical CancellationToken (sync) ----
+
+    #[test]
+    fn cancellation_hierarchy_parent_cancels_descendants_not_vice_versa() {
+        let (root_tok, root_handle) = CancellationToken::new();
+        let (child_a, child_a_handle) = root_tok.child();
+        let (child_b, _child_b_handle) = root_tok.child();
+        let (grandchild_a, _gc_handle) = child_a.child();
+
+        assert!(!root_tok.is_cancelled());
+        assert!(!child_a.is_cancelled());
+        assert!(!child_b.is_cancelled());
+        assert!(!grandchild_a.is_cancelled());
+
+        // Cancelling child_a cancels grandchild_a, but NOT root or sibling child_b.
+        child_a_handle.cancel();
+        assert!(child_a.is_cancelled());
+        assert!(grandchild_a.is_cancelled());
+        assert!(!root_tok.is_cancelled());
+        assert!(!child_b.is_cancelled());
+
+        // Cancelling root cancels root and remaining sibling child_b.
+        root_handle.cancel();
+        assert!(root_tok.is_cancelled());
+        assert!(child_b.is_cancelled());
+
+        // Child token created after parent cancellation observes cancelled immediately.
+        let (late_child, _) = root_tok.child();
+        assert!(late_child.is_cancelled());
+    }
+
+    #[test]
+    fn cancellation_child_token_stops_sync_driver_when_parent_cancels() {
+        let (parent_tok, parent_handle) = CancellationToken::new();
+        let (child_tok, _child_handle) = parent_tok.child();
+
+        struct CancelParentAt2 {
+            parent_handle: xform::driver::CancellationHandle,
+        }
+        impl Reducer<i32> for CancelParentAt2 {
+            type Result = Vec<i32>;
+            fn init(&self) -> Vec<i32> {
+                Vec::new()
+            }
+            fn step(&mut self, mut acc: Vec<i32>, item: i32) -> Step<Vec<i32>> {
+                acc.push(item);
+                if acc.len() == 2 {
+                    self.parent_handle.cancel();
+                }
+                Step::Continue(acc)
+            }
+            fn complete(&mut self, acc: Vec<i32>) -> Vec<i32> {
+                acc
+            }
+        }
+
+        let driver = IterDriver(vec![10, 20, 30, 40]);
+        let out = driver.run_cancellable(CancelParentAt2 { parent_handle }, &child_tok);
+        assert_eq!(out, vec![10, 20]);
+    }
+
+    // ---- Task 3: MulticastPolicy ----
+
+    #[derive(Clone)]
+    struct IndexedTakeReducer {
+        next_id: Arc<AtomicUsize>,
+        id: Option<usize>,
+        limit: usize,
+        seen: usize,
+    }
+
+    impl IndexedTakeReducer {
+        fn new() -> Self {
+            Self {
+                next_id: Arc::new(AtomicUsize::new(0)),
+                id: None,
+                limit: usize::MAX,
+                seen: 0,
+            }
+        }
+    }
+
+    impl Reducer<i32> for IndexedTakeReducer {
+        type Result = Vec<i32>;
+
+        fn init(&self) -> Vec<i32> {
+            Vec::new()
+        }
+
+        fn step(&mut self, mut acc: Vec<i32>, item: i32) -> Step<Vec<i32>> {
+            let id = *self.id.get_or_insert_with(|| {
+                let assigned = self.next_id.fetch_add(1, Ordering::SeqCst);
+                self.limit = if assigned == 0 { 2 } else { usize::MAX };
+                assigned
+            });
+            let _ = id;
+            acc.push(item);
+            self.seen += 1;
+            if self.seen >= self.limit {
+                Step::Done(acc)
+            } else {
+                Step::Continue(acc)
+            }
+        }
+
+        fn complete(&mut self, acc: Vec<i32>) -> Vec<i32> {
+            acc
+        }
+    }
+
+    #[test]
+    fn multicast_policy_all_vs_first_done() {
+        let driver = MulticastDriver::new(vec![1, 2, 3, 4, 5]);
+
+        let all_results =
+            driver.run_with_policy(IndexedTakeReducer::new(), 3, MulticastPolicy::All);
+        assert_eq!(
+            all_results,
+            vec![vec![1, 2], vec![1, 2, 3, 4, 5], vec![1, 2, 3, 4, 5]]
+        );
+
+        let first_done_results =
+            driver.run_with_policy(IndexedTakeReducer::new(), 3, MulticastPolicy::FirstDone);
+        // Reducer 0 finishes on item 2 and halts the entire multicast immediately, so reducers 1
+        // and 2 only saw item 1 before the outer loop broke.
+        assert_eq!(first_done_results, vec![vec![1, 2], vec![1], vec![1]]);
+    }
+
+    // ---- Task 4 (sync): Deterministic Mock-Clock Cooldown ----
+
+    #[derive(Clone)]
+    struct MockClock {
+        now_ms: Arc<AtomicU64>,
+    }
+
+    impl MockClock {
+        fn new(start_ms: u64) -> Self {
+            Self {
+                now_ms: Arc::new(AtomicU64::new(start_ms)),
+            }
+        }
+
+        fn advance_ms(&self, delta: u64) {
+            self.now_ms.fetch_add(delta, Ordering::SeqCst);
+        }
+    }
+
+    impl Clock for MockClock {
+        type Instant = u64;
+
+        fn now(&self) -> u64 {
+            self.now_ms.load(Ordering::SeqCst)
+        }
+
+        fn elapsed(&self, since: u64) -> Duration {
+            let now = self.now_ms.load(Ordering::SeqCst);
+            Duration::from_millis(now.saturating_sub(since))
+        }
+    }
+
+    #[test]
+    fn cooldown_with_deterministic_mock_clock_sync() {
+        let clock = MockClock::new(1_000);
+        let ticks = Arc::new(AtomicUsize::new(0));
+        let ticks_inner = Arc::clone(&ticks);
+
+        let inner = action(move |s: u32, fail: bool| {
+            ticks_inner.fetch_add(1, Ordering::SeqCst);
+            if fail {
+                Outcome::Failure(s)
+            } else {
+                Outcome::Success(s + 1)
+            }
+        });
+
+        let mut cd = Cooldown::with_clock(inner, Duration::from_millis(100), clock.clone());
+        assert_eq!(cd.duration(), Duration::from_millis(100));
+        assert!(!cd.is_cooling_down());
+
+        // Failure does not start cooldown.
+        assert_eq!(cd.step(0, true), Outcome::Failure(0));
+        assert!(!cd.is_cooling_down());
+        assert_eq!(ticks.load(Ordering::SeqCst), 1);
+
+        // Success starts cooldown at t = 1000ms.
+        assert_eq!(cd.step(0, false), Outcome::Success(1));
+        assert!(cd.is_cooling_down());
+        assert_eq!(ticks.load(Ordering::SeqCst), 2);
+
+        // Ticking during cooldown fails without calling inner.
+        clock.advance_ms(50);
+        assert_eq!(cd.step(1, false), Outcome::Failure(1));
+        assert_eq!(ticks.load(Ordering::SeqCst), 2);
+
+        // Node::reset preserves active cooldown (important for continuous tick loops).
+        cd.reset();
+        clock.advance_ms(49); // elapsed = 99ms < 100ms
+        assert_eq!(cd.step(1, false), Outcome::Failure(1));
+        assert_eq!(ticks.load(Ordering::SeqCst), 2);
+
+        // At exact boundary (100ms elapsed), cooldown expires and inner runs again.
+        clock.advance_ms(1);
+        assert!(!cd.is_cooling_down());
+        assert_eq!(cd.step(1, false), Outcome::Success(2));
+        assert_eq!(ticks.load(Ordering::SeqCst), 3);
+
+        // Explicit reset_cooldown clears active cooldown immediately.
+        assert!(cd.is_cooling_down());
+        cd.reset_cooldown();
+        assert!(!cd.is_cooling_down());
+        assert_eq!(cd.step(2, false), Outcome::Success(3));
+        assert_eq!(ticks.load(Ordering::SeqCst), 4);
+    }
+
+    #[test]
+    fn cooldown_preserves_window_inside_bt_reducer_continuous() {
+        let clock = MockClock::new(0);
+        let cd = Cooldown::with_clock(
+            action(|s: u32, (): ()| Outcome::Success(s + 1)),
+            Duration::from_millis(100),
+            clock.clone(),
+        );
+        // BtReducer::continuous resets the node after every terminal outcome, so without
+        // preserving cooldown across reset(), all 3 ticks at t=0 would succeed.
+        let final_state = transduce(BtReducer::continuous(cd), [(), (), ()]);
+        assert_eq!(final_state, 1);
+
+        // StdClock constructor with zero duration runs immediately.
+        let mut std_cd = Cooldown::new(
+            action(|s: u32, (): ()| Outcome::Success(s + 1)),
+            Duration::ZERO,
+        );
+        assert_eq!(std_cd.step(0, ()), Outcome::Success(1));
+        assert_eq!(std_cd.step(1, ()), Outcome::Success(2));
+        let _ = Collect::<u32>::new();
+    }
+
+    // ---- Async driver & async cancellation tests (feature = "async") ----
+
+    #[cfg(feature = "async")]
+    mod async_driver_tests {
+        use core::pin::Pin;
+        use core::task::{Context, Poll};
+        use core::time::Duration;
+        use std::collections::VecDeque;
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        use futures_core::Stream;
+        use xform::driver::{
+            BoundedTokioChannelDriver, CancellationToken, StreamDriver, TokioChannelDriver,
+        };
+        use xform::{Collect, Filter, Map, Reducer, Step, Take, Transducer, TransducerExt};
+
+        #[tokio::test]
+        async fn async_cancellation_parent_and_grandparent_wake_child_immediately() {
+            let (root, root_handle) = CancellationToken::new();
+            let (mid, _mid_handle) = root.child();
+            let (leaf, _leaf_handle) = mid.child();
+            let (sibling, sibling_handle) = root.child();
+
+            // Dropping temporary child exercises Weak pruning without issues.
+            {
+                let (_ephemeral, _eh) = root.child();
+            }
+
+            let leaf_waiter = tokio::spawn({
+                let leaf = leaf.clone();
+                async move {
+                    leaf.cancelled().await;
+                }
+            });
+
+            // Cancelling sibling must NOT wake leaf.
+            sibling_handle.cancel();
+            assert!(sibling.is_cancelled());
+            tokio::task::yield_now().await;
+            assert!(!leaf.is_cancelled());
+            assert!(!leaf_waiter.is_finished());
+
+            // Cancelling root cascades immediately through mid -> leaf.
+            root_handle.cancel();
+            tokio::time::timeout(Duration::from_millis(200), leaf_waiter)
+                .await
+                .expect("leaf waiter should wake immediately on ancestor cancel")
+                .expect("waiter task should not panic");
+
+            // Already-cancelled descendant resolves immediately.
+            tokio::time::timeout(Duration::from_millis(50), leaf.cancelled())
+                .await
+                .expect("already-cancelled token should resolve immediately");
+        }
+
+        #[tokio::test]
+        async fn bounded_tokio_channel_driver_backpressure_and_run_batched() {
+            let (tx, driver) = BoundedTokioChannelDriver::channel(2);
+
+            // Fill the bounded channel to verify real backpressure.
+            tx.try_send(1).unwrap();
+            tx.try_send(2).unwrap();
+            assert!(
+                tx.try_send(3).is_err(),
+                "bounded channel of capacity 2 must apply backpressure when full"
+            );
+
+            let producer = tokio::spawn(async move {
+                for i in 3..=10 {
+                    tx.send(i).await.unwrap();
+                }
+            });
+
+            let out = driver
+                .run_batched(Filter(|x: &i32| x % 2 == 0).apply(Collect::new()), 4)
+                .await;
+            producer.await.unwrap();
+            assert_eq!(out, vec![2, 4, 6, 8, 10]);
+
+            // Unbounded TokioChannelDriver::run_batched with early Step::Done termination.
+            let (utx, udriver) = TokioChannelDriver::channel();
+            for i in 1..=10 {
+                utx.send(i).unwrap();
+            }
+            drop(utx);
+            let taken = udriver.run_batched(Take(3).apply(Collect::new()), 4).await;
+            assert_eq!(taken, vec![1, 2, 3]);
+        }
+
+        #[tokio::test]
+        async fn async_channel_drivers_run_cancellable_wakes_while_idle() {
+            struct CountingCollect {
+                complete_calls: Arc<AtomicUsize>,
+            }
+            impl Reducer<i32> for CountingCollect {
+                type Result = Vec<i32>;
+                fn init(&self) -> Vec<i32> {
+                    Vec::new()
+                }
+                fn step(&mut self, mut acc: Vec<i32>, item: i32) -> Step<Vec<i32>> {
+                    acc.push(item);
+                    Step::Continue(acc)
+                }
+                fn complete(&mut self, acc: Vec<i32>) -> Vec<i32> {
+                    self.complete_calls.fetch_add(1, Ordering::SeqCst);
+                    acc
+                }
+            }
+
+            // BoundedTokioChannelDriver cancelled via parent token while awaiting idle channel.
+            let (parent, parent_handle) = CancellationToken::new();
+            let (child, _child_handle) = parent.child();
+            let (tx, driver) = BoundedTokioChannelDriver::channel(4);
+            tx.send(10).await.unwrap();
+            tx.send(20).await.unwrap();
+
+            let complete_calls = Arc::new(AtomicUsize::new(0));
+            let driver_task = tokio::spawn({
+                let complete_calls = Arc::clone(&complete_calls);
+                async move {
+                    driver
+                        .run_cancellable(CountingCollect { complete_calls }, &child)
+                        .await
+                }
+            });
+
+            // Keep `tx` alive so the driver blocks on recv(), then cancel via parent.
+            tokio::time::sleep(Duration::from_millis(15)).await;
+            parent_handle.cancel();
+
+            let out = tokio::time::timeout(Duration::from_millis(200), driver_task)
+                .await
+                .expect("bounded driver should wake promptly on cancellation")
+                .unwrap();
+            drop(tx);
+            assert_eq!(out, vec![10, 20]);
+            assert_eq!(complete_calls.load(Ordering::SeqCst), 1);
+
+            // TokioChannelDriver cancelled while awaiting idle channel.
+            let (tok, handle) = CancellationToken::new();
+            let (utx, udriver) = TokioChannelDriver::channel();
+            utx.send(7).unwrap();
+            let u_task =
+                tokio::spawn(async move { udriver.run_cancellable(Collect::new(), &tok).await });
+            tokio::time::sleep(Duration::from_millis(15)).await;
+            handle.cancel();
+            let u_out = tokio::time::timeout(Duration::from_millis(200), u_task)
+                .await
+                .expect("unbounded driver should wake promptly on cancellation")
+                .unwrap();
+            drop(utx);
+            assert_eq!(u_out, vec![7]);
+        }
+
+        struct VecStream<T> {
+            items: VecDeque<T>,
+            pend_forever_after_empty: bool,
+        }
+
+        impl<T: Unpin> Stream for VecStream<T> {
+            type Item = T;
+
+            fn poll_next(mut self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Option<T>> {
+                if let Some(item) = self.items.pop_front() {
+                    Poll::Ready(Some(item))
+                } else if self.pend_forever_after_empty {
+                    Poll::Pending
+                } else {
+                    Poll::Ready(None)
+                }
+            }
+        }
+
+        #[tokio::test]
+        async fn stream_driver_run_and_run_cancellable() {
+            let stream = VecStream {
+                items: VecDeque::from([1, 2, 3, 4, 5, 6]),
+                pend_forever_after_empty: false,
+            };
+            let pipeline = Map(|x: i32| x * 10)
+                .then(Filter(|x: &i32| *x >= 30))
+                .then(Take(2));
+            let result = StreamDriver::new(stream)
+                .run(pipeline.apply(Collect::new()))
+                .await;
+            assert_eq!(result, vec![30, 40]);
+
+            // Stream that yields two items then pends forever must terminate promptly on cancel.
+            let (root, root_handle) = CancellationToken::new();
+            let (child, _ch) = root.child();
+            let pending_stream = VecStream {
+                items: VecDeque::from([100, 200]),
+                pend_forever_after_empty: true,
+            };
+            let handle = tokio::spawn(async move {
+                StreamDriver::new(pending_stream)
+                    .run_cancellable(Collect::new(), &child)
+                    .await
+            });
+            tokio::time::sleep(Duration::from_millis(15)).await;
+            root_handle.cancel();
+            let cancelled_out = tokio::time::timeout(Duration::from_millis(200), handle)
+                .await
+                .expect("StreamDriver should cancel cleanly on pending stream")
+                .unwrap();
+            assert_eq!(cancelled_out, vec![100, 200]);
+        }
+    }
+
+    // ---- Async BT parity tests (feature = "async-nodes") ----
+
+    #[cfg(feature = "async-nodes")]
+    mod async_bt_parity_tests {
+        use core::time::Duration;
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        use xform::async_node::AsyncNode;
+        use xform::{
+            AsyncForceFailure, AsyncForceSuccess, AsyncIfThenElse, AsyncInverter,
+            AsyncNodeMapState, AsyncRepeat, AsyncRetry, AsyncSequence, AsyncTimeout,
+            ConcurrentAsyncParallel, ConcurrentAsyncRace, Cooldown, Outcome, ParallelPolicy,
+            SyncToAsync, Wait, action, condition,
+        };
+
+        use super::MockClock;
+
+        #[tokio::test]
+        async fn sync_to_async_lifts_sync_nodes_into_async_sequence() {
+            let mut seq = AsyncSequence::<i32, i32>::new(vec![
+                Box::new(SyncToAsync::new(condition(|x: &i32| *x > 0))),
+                Box::new(SyncToAsync::new(Wait::new(1))),
+                Box::new(SyncToAsync::new(action(|s: i32, x: i32| {
+                    Outcome::Success(s + x)
+                }))),
+            ]);
+
+            let s0 = seq.init().await;
+            // Tick 1: condition succeeds, Wait returns Running.
+            let r1 = seq.step(s0, 5).await;
+            assert_eq!(r1, Outcome::Running(0));
+            // Tick 2: Wait completes, action adds 5.
+            let r2 = seq.step(r1.take_state(), 5).await;
+            assert_eq!(r2, Outcome::Success(5));
+        }
+
+        struct AsyncStepFn<F>(F);
+
+        impl<F> AsyncNode<i32> for AsyncStepFn<F>
+        where
+            F: FnMut(i32, i32) -> Outcome<i32> + Send + Sync,
+        {
+            type State = i32;
+            async fn init(&self) -> i32 {
+                0
+            }
+            async fn step(&mut self, state: i32, input: i32) -> Outcome<i32> {
+                (self.0)(state, input)
+            }
+        }
+
+        #[tokio::test]
+        async fn async_basic_decorators_inverter_force_repeat_retry() {
+            // AsyncInverter
+            let mut inv =
+                AsyncInverter::new(SyncToAsync::new(condition::<_, i32>(|x: &i32| *x > 0)));
+            assert_eq!(inv.step(1, 5).await, Outcome::Failure(1));
+            assert_eq!(inv.step(1, -1).await, Outcome::Success(1));
+
+            // AsyncForceSuccess & AsyncForceFailure
+            let mut fs = AsyncForceSuccess::new(AsyncStepFn(|s, _| Outcome::Failure(s + 1)));
+            assert_eq!(fs.step(0, 0).await, Outcome::Success(1));
+
+            let mut ff = AsyncForceFailure::new(AsyncStepFn(|s, _| Outcome::Success(s + 1)));
+            assert_eq!(ff.step(0, 0).await, Outcome::Failure(1));
+
+            // AsyncRepeat::times
+            let mut rep = AsyncRepeat::times(AsyncStepFn(|s, _| Outcome::Success(s + 10)), 3);
+            let s0 = rep.init().await;
+            let r1 = rep.step(s0, 0).await;
+            assert_eq!(r1, Outcome::Running(10));
+            let r2 = rep.step(r1.take_state(), 0).await;
+            assert_eq!(r2, Outcome::Running(20));
+            let r3 = rep.step(r2.take_state(), 0).await;
+            assert_eq!(r3, Outcome::Success(30));
+
+            // AsyncRetry::times succeeds on 3rd attempt
+            let mut attempt = 0usize;
+            let mut retry = AsyncRetry::times(
+                AsyncStepFn(move |s, _| {
+                    attempt += 1;
+                    if attempt < 3 {
+                        Outcome::Failure(s + 1)
+                    } else {
+                        Outcome::Success(s + 100)
+                    }
+                }),
+                3,
+            );
+            let r1 = retry.step(0, 0).await;
+            assert_eq!(r1, Outcome::Running(1));
+            let r2 = retry.step(r1.take_state(), 0).await;
+            assert_eq!(r2, Outcome::Running(2));
+            let r3 = retry.step(r2.take_state(), 0).await;
+            assert_eq!(r3, Outcome::Success(102));
+
+            // AsyncRetry::times exhausts attempts -> Failure
+            let mut exhaust = AsyncRetry::times(AsyncStepFn(|s, _| Outcome::Failure(s + 1)), 2);
+            let e1 = exhaust.step(0, 0).await;
+            assert_eq!(e1, Outcome::Running(1));
+            let e2 = exhaust.step(e1.take_state(), 0).await;
+            assert_eq!(e2, Outcome::Failure(2));
+        }
+
+        #[tokio::test]
+        async fn async_node_map_state_and_if_then_else() {
+            // Adapt ConcurrentAsyncParallel<i32, i32> (State = Vec<i32>) into scalar i32.
+            let par = ConcurrentAsyncParallel::<i32, i32>::new(
+                vec![
+                    Box::new(SyncToAsync::new(action(|s: i32, x: i32| {
+                        Outcome::Success(s + x)
+                    }))),
+                    Box::new(SyncToAsync::new(action(|s: i32, x: i32| {
+                        Outcome::Success(s + x * 2)
+                    }))),
+                ],
+                ParallelPolicy::RequireAll,
+            );
+            let mut mapped =
+                AsyncNodeMapState::new(par, |s: i32| vec![s, s], |v: Vec<i32>| v.into_iter().sum());
+            let s0 = mapped.init().await;
+            assert_eq!(s0, 0);
+            assert_eq!(mapped.step(1, 5).await, Outcome::Success(17)); // (1+5) + (1+10)
+
+            // AsyncIfThenElse tracks active Running branch without re-evaluating condition.
+            let cond_calls = Arc::new(AtomicUsize::new(0));
+            let cond_calls_c = Arc::clone(&cond_calls);
+            let cond = SyncToAsync::new(action(move |s: i32, x: i32| {
+                cond_calls_c.fetch_add(1, Ordering::SeqCst);
+                if x > 0 {
+                    Outcome::Success(s)
+                } else {
+                    Outcome::Failure(s)
+                }
+            }));
+            let then_branch = SyncToAsync::new(Wait::new(1));
+            let else_branch = SyncToAsync::new(action(|s: i32, _: i32| Outcome::Success(s + 99)));
+
+            let mut ite = AsyncIfThenElse::new(cond, then_branch, else_branch);
+            assert_eq!(ite.step(0, 1).await, Outcome::Running(0));
+            assert_eq!(cond_calls.load(Ordering::SeqCst), 1);
+            // Even with negative input on tick 2, active then_branch resumes directly.
+            assert_eq!(ite.step(0, -1).await, Outcome::Success(0));
+            assert_eq!(cond_calls.load(Ordering::SeqCst), 1);
+            // Next cycle re-evaluates condition -> routes to else_branch.
+            assert_eq!(ite.step(0, -1).await, Outcome::Success(99));
+            assert_eq!(cond_calls.load(Ordering::SeqCst), 2);
+        }
+
+        struct TrackedSlowNode {
+            delay: Duration,
+            delta: i32,
+            outcome_kind: u8, // 0 = Success, 1 = Failure, 2 = Running
+            interrupts: Arc<AtomicUsize>,
+            resets: Arc<AtomicUsize>,
+        }
+
+        impl AsyncNode<()> for TrackedSlowNode {
+            type State = i32;
+
+            async fn init(&self) -> i32 {
+                0
+            }
+
+            async fn step(&mut self, state: i32, (): ()) -> Outcome<i32> {
+                if !self.delay.is_zero() {
+                    tokio::time::sleep(self.delay).await;
+                }
+                match self.outcome_kind {
+                    0 => Outcome::Success(state + self.delta),
+                    1 => Outcome::Failure(state + self.delta),
+                    _ => Outcome::Running(state + self.delta),
+                }
+            }
+
+            async fn reset(&mut self) {
+                self.resets.fetch_add(1, Ordering::SeqCst);
+            }
+
+            async fn interrupt(&mut self) {
+                self.interrupts.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+
+        #[tokio::test]
+        async fn async_timeout_preserves_state_and_interrupts_resets_inner() {
+            let interrupts = Arc::new(AtomicUsize::new(0));
+            let resets = Arc::new(AtomicUsize::new(0));
+
+            let slow = TrackedSlowNode {
+                delay: Duration::from_millis(200),
+                delta: 999,
+                outcome_kind: 0,
+                interrupts: Arc::clone(&interrupts),
+                resets: Arc::clone(&resets),
+            };
+            let mut timed = AsyncTimeout::new(slow, Duration::from_millis(20));
+            assert_eq!(timed.duration(), Duration::from_millis(20));
+
+            let outcome = timed.step(42, ()).await;
+            assert_eq!(outcome, Outcome::Failure(42));
+            assert_eq!(interrupts.load(Ordering::SeqCst), 1);
+            assert_eq!(resets.load(Ordering::SeqCst), 1);
+
+            // Fast node completes normally with updated state.
+            let fast = TrackedSlowNode {
+                delay: Duration::ZERO,
+                delta: 8,
+                outcome_kind: 0,
+                interrupts: Arc::new(AtomicUsize::new(0)),
+                resets: Arc::new(AtomicUsize::new(0)),
+            };
+            let mut fast_timed = AsyncTimeout::new(fast, Duration::from_millis(100));
+            assert_eq!(fast_timed.step(42, ()).await, Outcome::Success(50));
+        }
+
+        #[tokio::test]
+        async fn concurrent_async_race_cancels_interrupts_and_resets_losing_siblings() {
+            let slow_interrupts = Arc::new(AtomicUsize::new(0));
+            let slow_resets = Arc::new(AtomicUsize::new(0));
+            let fast_interrupts = Arc::new(AtomicUsize::new(0));
+            let fast_resets = Arc::new(AtomicUsize::new(0));
+
+            let slow_child = TrackedSlowNode {
+                delay: Duration::from_millis(200),
+                delta: 100,
+                outcome_kind: 0,
+                interrupts: Arc::clone(&slow_interrupts),
+                resets: Arc::clone(&slow_resets),
+            };
+            let fast_child = TrackedSlowNode {
+                delay: Duration::from_millis(10),
+                delta: 7,
+                outcome_kind: 0,
+                interrupts: Arc::clone(&fast_interrupts),
+                resets: Arc::clone(&fast_resets),
+            };
+
+            let mut race = ConcurrentAsyncRace::<(), i32>::new(vec![
+                Box::new(slow_child),
+                Box::new(fast_child),
+            ]);
+
+            let out = race.step(vec![10, 20], ()).await;
+            // Fast child (index 1) wins with 20 + 7 = 27; losing sibling (index 0) preserves 10.
+            assert_eq!(out, Outcome::Success(vec![10, 27]));
+            assert_eq!(slow_interrupts.load(Ordering::SeqCst), 1);
+            assert_eq!(slow_resets.load(Ordering::SeqCst), 1);
+            assert_eq!(fast_interrupts.load(Ordering::SeqCst), 0);
+            assert_eq!(fast_resets.load(Ordering::SeqCst), 0);
+
+            // Empty race fails cleanly without panicking.
+            let mut empty_race = ConcurrentAsyncRace::<(), i32>::new(vec![]);
+            assert_eq!(empty_race.step(vec![], ()).await, Outcome::Failure(vec![]));
+        }
+
+        #[tokio::test]
+        async fn cooldown_with_deterministic_mock_clock_async() {
+            let clock = MockClock::new(500);
+            let inner = SyncToAsync::new(action(|s: i32, (): ()| Outcome::Success(s + 1)));
+            let cd = Cooldown::with_clock(inner, Duration::from_millis(50), clock.clone());
+
+            // Works inside AsyncSequence via DynAsyncNode blanket impl.
+            let mut seq = AsyncSequence::<(), i32>::new(vec![Box::new(cd)]);
+            assert_eq!(seq.step(0, ()).await, Outcome::Success(1));
+
+            clock.advance_ms(25);
+            assert_eq!(seq.step(1, ()).await, Outcome::Failure(1));
+
+            clock.advance_ms(25);
+            assert_eq!(seq.step(1, ()).await, Outcome::Success(2));
+        }
+    }
+}

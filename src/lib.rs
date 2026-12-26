@@ -9,13 +9,18 @@
 //!
 //! # Feature Flags
 //!
-//! - `channel` — `ChannelDriver<A>` backed by `std::sync::mpsc`
-//! - `async` — `TokioChannelDriver<A>` backed by `tokio::sync::mpsc`
-//! - `async-nodes` — `AsyncNode` trait + async composites (`AsyncSequence`, `AsyncSelector`,
-//!   `AsyncParallel`, `ConcurrentAsyncParallel`); uses `futures-util` for `join_all`
+//! - `channel` — `ChannelDriver<A>` and `BoundedChannelDriver<A>` backed by `std::sync::mpsc`
+//! - `async` — `TokioChannelDriver<A>`, `BoundedTokioChannelDriver<A>`, `StreamDriver<S>`, and
+//!   async-notifying `CancellationToken::cancelled()`
+//! - `async-nodes` — `AsyncNode` trait, async composites (`AsyncSequence`, `AsyncSelector`,
+//!   `AsyncParallel`, `ConcurrentAsyncParallel`, `ConcurrentAsyncRace`), and async decorators
+//!   (`SyncToAsync`, `AsyncInverter`, `AsyncForceSuccess`, `AsyncForceFailure`, `AsyncRepeat`,
+//!   `AsyncRetry`, `AsyncNodeMapState`, `AsyncIfThenElse`, `AsyncTimeout`, `Cooldown`)
 
 #[cfg(feature = "async-nodes")]
 pub mod async_composite;
+#[cfg(feature = "async-nodes")]
+pub mod async_decorator;
 #[cfg(feature = "async-nodes")]
 pub mod async_node;
 pub mod bridge;
@@ -31,12 +36,19 @@ pub mod transducer;
 pub mod unit_result;
 
 #[cfg(feature = "async-nodes")]
-pub use async_composite::{AsyncParallel, AsyncSelector, AsyncSequence, ConcurrentAsyncParallel};
+pub use async_composite::{
+    AsyncParallel, AsyncSelector, AsyncSequence, ConcurrentAsyncParallel, ConcurrentAsyncRace,
+};
+#[cfg(feature = "async-nodes")]
+pub use async_decorator::{
+    AsyncForceFailure, AsyncForceSuccess, AsyncIfThenElse, AsyncInverter, AsyncNodeMapState,
+    AsyncRepeat, AsyncRetry, AsyncTimeout, SyncToAsync,
+};
 pub use bridge::{BtDrivePolicy, BtReactive, BtReducer, UnitStep};
 pub use composite::{Parallel, ReactiveSelector, ReactiveSequence, Selector, Sequence};
 pub use decorator::{
-    ForceFailure, ForceSuccess, Guard, IfThenElse, Inverter, NodeMapState, Repeat, RepeatUntil,
-    RepeatWhile, Retry,
+    Clock, Cooldown, ForceFailure, ForceSuccess, Guard, IfThenElse, Inverter, NodeMapState, Repeat,
+    RepeatUntil, RepeatWhile, Retry, StdClock,
 };
 pub use node::{
     Action, AlwaysFail, AlwaysSucceed, Condition, DynNode, Node, Outcome, ParallelPolicy, Wait,

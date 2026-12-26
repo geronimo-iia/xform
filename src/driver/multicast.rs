@@ -1,6 +1,16 @@
 //! Multicast driver: fans one source over N independent reducer chains.
 use crate::reducer::{Reducer, Step};
 
+/// Termination policy for [`MulticastDriver`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MulticastPolicy {
+    /// Drive every reducer until the source ends or that individual reducer returns `Step::Done`.
+    #[default]
+    All,
+    /// Stop driving all reducers as soon as any single reducer returns `Step::Done`.
+    FirstDone,
+}
+
 /// Fan-out driver: drives N independent reducer chains over the same source.
 ///
 /// `A: Clone` — each item is cloned once per reducer.
@@ -17,31 +27,55 @@ impl<A: Clone> MulticastDriver<A> {
         }
     }
 
-    /// Run `count` independent copies of `reducer` over the same source.
-    /// Returns one result per reducer in order.
+    /// Run `count` independent copies of `reducer` over the same source with
+    /// [`MulticastPolicy::All`]. Returns one result per reducer in order.
     ///
     /// # Panics
     ///
     /// Never panics during normal execution; internal accumulator slots are always
     /// repopulated immediately after each step.
     pub fn run_all<R: Reducer<A> + Clone>(&self, reducer: R, count: usize) -> Vec<R::Result> {
+        self.run_with_policy(reducer, count, MulticastPolicy::All)
+    }
+
+    /// Run `count` independent copies of `reducer` over the same source according to `policy`.
+    /// Returns one result per reducer in order.
+    ///
+    /// # Panics
+    ///
+    /// Never panics during normal execution; internal accumulator slots are always
+    /// repopulated immediately after each step.
+    pub fn run_with_policy<R: Reducer<A> + Clone>(
+        &self,
+        reducer: R,
+        count: usize,
+        policy: MulticastPolicy,
+    ) -> Vec<R::Result> {
         let mut reducers: Vec<R> = (0..count).map(|_| reducer.clone()).collect();
         let mut accs: Vec<Option<R::Result>> = reducers.iter().map(|r| Some(r.init())).collect();
         let mut dones = vec![false; count];
 
-        for item in &self.source {
+        'items: for item in &self.source {
+            let mut any_active = false;
             for i in 0..count {
                 if dones[i] {
                     continue;
                 }
+                any_active = true;
                 let acc = accs[i].take().expect("multicast accumulator missing");
                 match reducers[i].step(acc, item.clone()) {
                     Step::Continue(a) => accs[i] = Some(a),
                     Step::Done(a) => {
                         accs[i] = Some(a);
                         dones[i] = true;
+                        if policy == MulticastPolicy::FirstDone {
+                            break 'items;
+                        }
                     }
                 }
+            }
+            if !any_active {
+                break;
             }
         }
 
