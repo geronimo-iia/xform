@@ -1,0 +1,76 @@
+[env]
+RUSTDOCFLAGS = "-D warnings"
+
+# ─────────────────────────────────────────────────────────────────────────────
+# CI targets
+# ─────────────────────────────────────────────────────────────────────────────
+
+[tasks.fmt]
+command = "cargo"
+args = ["fmt", "--all", "--", "--check"]
+
+[tasks.clippy]
+command = "cargo"
+args = ["clippy", "--all-targets", "--", "-D", "warnings"]
+
+[tasks.clippy-all]
+command = "cargo"
+args = ["clippy", "--all-features", "--all-targets", "--", "-D", "warnings"]
+
+[tasks.doc]
+command = "cargo"
+args = ["doc", "--no-deps", "--all-features"]
+
+[tasks.build]
+command = "cargo"
+args = ["build"]
+
+[tasks.build-all]
+command = "cargo"
+args = ["build", "--all-features"]
+
+[tasks.test]
+command = "cargo"
+args = ["test", "--all-targets"]
+
+[tasks.test-all]
+command = "cargo"
+args = ["test", "--all-features"]
+
+[tasks.doctest]
+command = "cargo"
+args = ["test", "--doc", "--all-features"]
+
+[tasks.deny]
+command = "cargo"
+args = ["deny", "check"]
+
+[tasks.audit]
+script_runner = "@shell"
+script = '''
+cargo generate-lockfile
+cargo audit
+'''
+
+[tasks.outdated]
+command = "cargo"
+args = ["outdated", "--root-deps-only", "--exit-code", "0"]
+
+[tasks.check]
+dependencies = ["fmt", "clippy", "clippy-all", "doc", "build", "build-all", "test", "test-all", "doctest"]
+description = "Run all CI checks"
+
+[tasks.ci]
+dependencies = ["check", "deny", "audit", "outdated"]
+description = "Full CI pipeline"
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Utilities
+# ─────────────────────────────────────────────────────────────────────────────
+
+[tasks.clean]
+command = "cargo"
+args = ["clean"]
+
+[tasks.default]
+alias = "check"
