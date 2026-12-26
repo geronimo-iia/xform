@@ -4,6 +4,7 @@ use alloc::sync::Arc;
 use alloc::sync::Weak;
 #[cfg(feature = "async")]
 use alloc::vec::Vec;
+use core::fmt;
 use core::sync::atomic::{AtomicBool, Ordering};
 #[cfg(feature = "async")]
 use std::sync::Mutex;
@@ -65,10 +66,26 @@ impl CancellationNode {
 #[derive(Clone)]
 pub struct CancellationToken(Arc<CancellationNode>);
 
+impl fmt::Debug for CancellationToken {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CancellationToken")
+            .field("cancelled", &self.is_cancelled())
+            .finish()
+    }
+}
+
 /// Caller-side handle. Call [`CancellationHandle::cancel`] to stop a running driver
 /// and any descendant child tokens.
 #[derive(Clone)]
 pub struct CancellationHandle(Arc<CancellationNode>);
+
+impl fmt::Debug for CancellationHandle {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CancellationHandle")
+            .field("cancelled", &self.0.flag.load(Ordering::Acquire))
+            .finish()
+    }
+}
 
 impl CancellationToken {
     /// Create a linked `(CancellationToken, CancellationHandle)` pair. Pass the token to the driver.

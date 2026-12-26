@@ -18,6 +18,7 @@ pub enum MulticastPolicy {
 ///
 /// `A: Clone` — each item is cloned once per reducer.
 /// For non-Clone types, use `A = Arc<T>` (cheap Arc clone).
+#[derive(Debug, Clone)]
 pub struct MulticastDriver<A> {
     source: Vec<A>,
 }

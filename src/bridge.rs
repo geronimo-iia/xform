@@ -1,6 +1,7 @@
 //! Cross-paradigm unification bridges: `BtReducer`, `BtDrivePolicy`, `BtReactive`,
 //! `Filter::into_condition` / `Condition::into_filter`, and `UnitStep`.
 
+use core::fmt;
 use core::marker::PhantomData;
 
 use crate::node::{Condition, Node, Outcome};
@@ -27,6 +28,7 @@ pub enum BtDrivePolicy {
 ///
 /// Fuses transducers and drivers directly into behavior trees with zero per-item glue:
 /// `Map(f).then(Filter(p)).apply(BtReducer::continuous(tree))`.
+#[derive(Debug, Clone)]
 pub struct BtReducer<N> {
     /// Wrapped behavior tree node.
     pub node: N,
@@ -98,6 +100,15 @@ pub struct BtReactive<N, F> {
     pub policy: BtDrivePolicy,
     /// Maps a failed state to an optional reactive error `E`.
     pub on_failure: F,
+}
+
+impl<N: fmt::Debug, F> fmt::Debug for BtReactive<N, F> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BtReactive")
+            .field("node", &self.node)
+            .field("policy", &self.policy)
+            .finish_non_exhaustive()
+    }
 }
 
 impl<N, F> BtReactive<N, F> {
@@ -213,6 +224,12 @@ pub struct UnitStep<S, F, Init> {
     /// Stateful transition function `(S, I) -> UnitResult<S, O, E>`.
     pub step_fn: F,
     _state: PhantomData<fn() -> S>,
+}
+
+impl<S, F, Init> fmt::Debug for UnitStep<S, F, Init> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("UnitStep").finish_non_exhaustive()
+    }
 }
 
 impl<S, F, Init> UnitStep<S, F, Init> {

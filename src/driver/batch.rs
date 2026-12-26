@@ -1,22 +1,40 @@
 //! Batch driver: runs a reducer over fixed-size chunks of a source.
 use alloc::vec::Vec;
 
+use crate::error::XformError;
 use crate::reducer::{Reducer, Step};
 
 /// Driver that groups source items into batches and calls `complete` + re-`init` between each.
 ///
 /// Provides glitch-free semantics: all subscribers see a fully-processed batch before the
 /// next batch begins. Returns one `R::Result` per complete batch via `run_batched`.
+#[derive(Debug, Clone)]
 pub struct BatchDriver<A> {
     source: Vec<A>,
     batch_size: usize,
 }
 
 impl<A> BatchDriver<A> {
-    /// Wrap `source` with a batch size of `batch_size`. Panics if `batch_size == 0`.
+    /// Wrap `source` with a batch size of `batch_size`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `batch_size == 0`. Use [`BatchDriver::try_new`] for fallible construction.
+    #[must_use]
     pub fn new(source: Vec<A>, batch_size: usize) -> Self {
-        assert!(batch_size > 0, "batch_size must be > 0");
-        BatchDriver { source, batch_size }
+        Self::try_new(source, batch_size).expect("batch_size must be > 0")
+    }
+
+    /// Fallibly wrap `source` with a batch size of `batch_size`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`XformError::InvalidBatchSize`] if `batch_size == 0`.
+    pub fn try_new(source: Vec<A>, batch_size: usize) -> Result<Self, XformError> {
+        if batch_size == 0 {
+            return Err(XformError::InvalidBatchSize);
+        }
+        Ok(BatchDriver { source, batch_size })
     }
 
     /// Drive `reducer` in batches of `batch_size`. Calls `complete` + `init` between batches.

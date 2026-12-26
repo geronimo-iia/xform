@@ -25,6 +25,7 @@
 //! - `serde` — `Serialize`/`Deserialize` on `Descriptor` and `NodeKind` (implies `describe`)
 //! - `schema` — `Descriptor::params_schema` via `schemars` + `serde_json` (implies `serde`)
 //! - `derive` — `#[derive(Describe)]` proc-macro re-exported from `xform-derive` (implies `describe`)
+//! - `tracing` — `Traced<N>`, `AsyncTraced<N>` (with `async-nodes`), and `TracedReducer<R>` instrumentation
 
 #[cfg(not(feature = "alloc"))]
 compile_error!("xform requires either the `std` or `alloc` feature to be enabled");
@@ -44,11 +45,16 @@ pub mod decorator;
 #[cfg(feature = "describe")]
 pub mod describe;
 pub mod driver;
+pub mod error;
+mod macros;
 pub mod node;
+pub mod prelude;
 pub mod reactive;
 pub mod reducer;
 pub mod scheduler;
 pub mod sink;
+#[cfg(feature = "tracing")]
+pub mod trace;
 pub mod transducer;
 pub mod unit_result;
 
@@ -64,7 +70,7 @@ pub use async_decorator::{
     AsyncRepeat, AsyncRetry, SyncToAsync,
 };
 pub use bridge::{BtDrivePolicy, BtReactive, BtReducer, UnitStep};
-pub use composite::{Parallel, ReactiveSelector, ReactiveSequence, Selector, Sequence};
+pub use composite::{Parallel, ReactiveSelector, ReactiveSequence, Selector, Sequence, Switch};
 #[cfg(feature = "std")]
 pub use decorator::StdClock;
 pub use decorator::{
@@ -73,26 +79,42 @@ pub use decorator::{
 };
 #[cfg(feature = "describe")]
 pub use describe::{Describe, Descriptor, Named, NodeKind};
+pub use error::XformError;
 #[cfg(feature = "describe")]
 pub use node::NodeExt;
 pub use node::{
     Action, AlwaysFail, AlwaysSucceed, Condition, DynNode, Node, Outcome, ParallelPolicy, Wait,
     action, condition,
 };
+#[cfg(feature = "async")]
+pub use reactive::async_reactive_transduce;
+pub use reactive::{
+    Debounce, DefaultErrorHandler, OnError, Reaction, ReactiveStep, Throttle, TimedInput,
+    TransducerReactive, reactive_transduce,
+};
 pub use reducer::{Reducer, Step, transduce};
 pub use scheduler::{SchedulerHandle, SimpleScheduler, YieldToken};
 pub use sink::{Collect, Count, First, Fold, ForEach, Last};
+#[cfg(all(feature = "tracing", feature = "async-nodes"))]
+pub use trace::AsyncTraced;
+#[cfg(feature = "tracing")]
+pub use trace::{Traced, TracedReducer};
 pub use transducer::{
-    Compose, Filter, FlatMap, Map, Scan, Take, TakeWhile, Transducer, TransducerExt, ZipReducer,
-    compose,
+    Chunk, Compose, Dedupe, DedupeBy, Enumerate, Filter, FilterMap, FlatMap, Inspect, Map,
+    PartitionReducer, Scan, Skip, SkipWhile, Take, TakeWhile, Transducer, TransducerExt, Window,
+    ZipReducer, compose,
 };
 pub use unit_result::{UnitError, UnitResult};
 #[cfg(feature = "derive")]
 pub use xform_derive::Describe;
 
 #[doc(hidden)]
-#[cfg(feature = "schema")]
 pub mod __private {
+    pub use alloc::boxed::Box;
+    pub use alloc::vec;
+    pub use alloc::vec::Vec;
+
+    #[cfg(feature = "schema")]
     pub fn schema_for_type<T: schemars::JsonSchema>() -> serde_json::Value {
         crate::describe::schema_for_type::<T>()
     }

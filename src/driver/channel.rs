@@ -4,6 +4,7 @@ use crate::reducer::{Reducer, Step};
 
 /// Backpressure-aware driver backed by `std::sync::mpsc::sync_channel`.
 /// Producer blocks when the channel is full, providing natural backpressure.
+#[derive(Debug)]
 pub struct BoundedChannelDriver<A> {
     rx: std::sync::mpsc::Receiver<A>,
 }
@@ -32,6 +33,7 @@ impl<A> Driver<A> for BoundedChannelDriver<A> {
 /// Blocking driver backed by `std::sync::mpsc::Receiver`.
 ///
 /// Terminates when the channel is closed (sender dropped) or `Step::Done` is returned.
+#[derive(Debug)]
 pub struct ChannelDriver<A> {
     rx: std::sync::mpsc::Receiver<A>,
 }

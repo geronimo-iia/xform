@@ -9,6 +9,7 @@ use crate::reducer::{Reducer, Step};
 /// Does NOT implement `Driver` (sync trait) — provides `async fn run`, `run_batched`,
 /// and `run_cancellable` directly. Terminates when the sender is dropped or `Step::Done`
 /// is returned.
+#[derive(Debug)]
 pub struct TokioChannelDriver<A> {
     rx: tokio::sync::mpsc::UnboundedReceiver<A>,
 }
@@ -96,6 +97,7 @@ impl<A> TokioChannelDriver<A> {
 /// Backpressure-aware async driver backed by `tokio::sync::mpsc::Receiver`.
 ///
 /// Senders await capacity when the channel buffer is full, applying natural async backpressure.
+#[derive(Debug)]
 pub struct BoundedTokioChannelDriver<A> {
     rx: tokio::sync::mpsc::Receiver<A>,
 }
@@ -183,6 +185,7 @@ impl<A> BoundedTokioChannelDriver<A> {
 /// Generic async driver backed by any [`futures_core::Stream`].
 ///
 /// Pins the stream on the stack via `core::pin::pin!` (zero heap allocation).
+#[derive(Debug)]
 pub struct StreamDriver<S> {
     stream: S,
 }

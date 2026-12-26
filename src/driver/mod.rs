@@ -26,6 +26,7 @@ impl<A, D: Driver<A>> DriverExt<A> for D {
 }
 
 /// Iterator-backed driver. Wraps `transduce()` behind the `Driver` trait.
+#[derive(Debug, Clone)]
 pub struct IterDriver<I>(pub I);
 
 impl<A, I> Driver<A> for IterDriver<I>

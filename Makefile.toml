@@ -65,6 +65,22 @@ dependencies = ["check", "deny", "audit", "outdated"]
 description = "Full CI pipeline"
 
 # ─────────────────────────────────────────────────────────────────────────────
+# Release
+# ─────────────────────────────────────────────────────────────────────────────
+
+[tasks.publish]
+description = "Publish to crates.io (dry-run by default, use --env DRY_RUN=false to publish)"
+script_runner = "@shell"
+script = '''
+if [ "${DRY_RUN:-true}" = "false" ]; then
+    cargo publish
+else
+    cargo publish --dry-run
+fi
+'''
+dependencies = ["check"]
+
+# ─────────────────────────────────────────────────────────────────────────────
 # Utilities
 # ─────────────────────────────────────────────────────────────────────────────
 

@@ -1,12 +1,14 @@
 //! Decorator and branching BT nodes: `Inverter`, `ForceSuccess`, `ForceFailure`,
 //! `Repeat`, `Retry`, `RepeatWhile`, `RepeatUntil`, `IfThenElse`, `Guard`,
 //! `NodeMapState`, `Cooldown`, `Clock`, `StdClock`.
+use core::fmt;
 use core::marker::PhantomData;
 use core::time::Duration;
 
 use crate::node::{Node, Outcome};
 
 /// Inverts `Success` ↔ `Failure`; passes `Running` and `Interrupted` through unchanged.
+#[derive(Debug, Clone)]
 pub struct Inverter<N>(pub N);
 
 impl<N> Inverter<N> {
@@ -47,6 +49,7 @@ impl<Stim, N: Node<Stim>> Node<Stim> for Inverter<N> {
 }
 
 /// Maps `Failure` → `Success`; preserves `Success`, `Running`, and `Interrupted`.
+#[derive(Debug, Clone)]
 pub struct ForceSuccess<N>(pub N);
 
 impl<N> ForceSuccess<N> {
@@ -86,6 +89,7 @@ impl<Stim, N: Node<Stim>> Node<Stim> for ForceSuccess<N> {
 }
 
 /// Maps `Success` → `Failure`; preserves `Failure`, `Running`, and `Interrupted`.
+#[derive(Debug, Clone)]
 pub struct ForceFailure<N>(pub N);
 
 impl<N> ForceFailure<N> {
@@ -126,6 +130,7 @@ impl<Stim, N: Node<Stim>> Node<Stim> for ForceFailure<N> {
 
 /// Re-runs inner node up to `max` times (`None` = infinite). Returns `Success` after `N` completions.
 /// Returns `Failure` immediately if inner fails.
+#[derive(Debug, Clone)]
 pub struct Repeat<N> {
     /// The inner node re-ticked each loop iteration.
     pub inner: N,
@@ -213,6 +218,7 @@ impl<Stim, N: Node<Stim>> Node<Stim> for Repeat<N> {
 ///
 /// Returns `Running` between failed attempts and resets `inner` before the next attempt,
 /// keeping preemption and interruption responsive across ticks.
+#[derive(Debug, Clone)]
 pub struct Retry<N> {
     /// The inner node retried on each `Failure`.
     pub inner: N,
@@ -304,6 +310,7 @@ impl<Stim, N: Node<Stim>> Node<Stim> for Retry<N> {
 ///   `body` and returns `Outcome::Running` so the next iteration occurs on the next tick.
 /// - If `body` returns `Running`, subsequent ticks resume `body` directly until it finishes.
 /// - `Failure` from `body` and `Interrupted` from either child propagate immediately.
+#[derive(Debug, Clone)]
 pub struct RepeatWhile<C, N> {
     condition: C,
     body: N,
@@ -416,6 +423,7 @@ where
 ///   `body` and returns `Outcome::Running` so the next iteration occurs on the next tick.
 /// - If `body` returns `Running`, subsequent ticks resume `body` directly until it finishes.
 /// - `Failure` from `body` and `Interrupted` from either child propagate immediately.
+#[derive(Debug, Clone)]
 pub struct RepeatUntil<C, N> {
     condition: C,
     body: N,
@@ -534,6 +542,7 @@ enum BranchState {
 /// directly as `Failure` instead of falling through to `else_branch`.
 /// While a chosen branch returns `Running`, subsequent ticks resume that branch directly
 /// without re-evaluating `condition`.
+#[derive(Debug, Clone)]
 pub struct IfThenElse<C, T, E> {
     condition: C,
     then_branch: T,
@@ -677,6 +686,7 @@ where
 ///
 /// If `condition` flips to `Failure` (or `Running`) while `body` was previously `Running`,
 /// `Guard` calls `body.interrupt()` and `body.reset()` before returning.
+#[derive(Debug, Clone)]
 pub struct Guard<C, T> {
     condition: C,
     body: T,
@@ -788,6 +798,14 @@ pub struct NodeMapState<N, S, ToInner, FromInner> {
     to_inner: ToInner,
     from_inner: FromInner,
     _s: PhantomData<S>,
+}
+
+impl<N: fmt::Debug, S, ToInner, FromInner> fmt::Debug for NodeMapState<N, S, ToInner, FromInner> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NodeMapState")
+            .field("inner", &self.inner)
+            .finish_non_exhaustive()
+    }
 }
 
 impl<N, S, ToInner, FromInner> NodeMapState<N, S, ToInner, FromInner> {
@@ -913,6 +931,20 @@ impl<N> Cooldown<N, StdClock> {
     #[must_use]
     pub fn new(inner: N, duration: Duration) -> Self {
         Self::with_clock(inner, duration, StdClock)
+    }
+}
+
+impl<N: fmt::Debug, C: Clock + fmt::Debug> fmt::Debug for Cooldown<N, C>
+where
+    C::Instant: fmt::Debug,
+{
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Cooldown")
+            .field("inner", &self.inner)
+            .field("duration", &self.duration)
+            .field("clock", &self.clock)
+            .field("last_finished", &self.last_finished)
+            .finish()
     }
 }
 

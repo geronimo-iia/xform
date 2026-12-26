@@ -164,6 +164,12 @@ pub struct Condition<F, S = ()> {
     _state: PhantomData<fn() -> S>,
 }
 
+impl<F, S> fmt::Debug for Condition<F, S> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Condition").finish_non_exhaustive()
+    }
+}
+
 impl<F, S> Condition<F, S> {
     /// Construct a `Condition` leaf node from a predicate closure.
     pub fn new(pred: F) -> Self {
@@ -214,6 +220,12 @@ where
 pub struct Action<F, S = ()> {
     f: F,
     _state: PhantomData<fn(S) -> S>,
+}
+
+impl<F, S> fmt::Debug for Action<F, S> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Action").finish_non_exhaustive()
+    }
 }
 
 impl<F, S> Action<F, S> {

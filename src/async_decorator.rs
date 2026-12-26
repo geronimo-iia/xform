@@ -1,6 +1,7 @@
 //! Async BT decorators and adapters: `SyncToAsync`, `AsyncInverter`, `AsyncForceSuccess`,
 //! `AsyncForceFailure`, `AsyncRepeat`, `AsyncRetry`, `AsyncNodeMapState`, `AsyncIfThenElse`,
 //! and `AsyncTimeout` (feature `async-nodes`).
+use core::fmt;
 use core::future::{Future, ready};
 use core::marker::PhantomData;
 #[cfg(feature = "async")]
@@ -13,6 +14,7 @@ use crate::node::{Node, Outcome};
 ///
 /// When `N: Send + Sync`, `SyncToAsync<N>` is also `Send + Sync` and automatically
 /// implements [`DynAsyncNode`](crate::async_node::DynAsyncNode) for use inside async composites.
+#[derive(Debug, Clone)]
 pub struct SyncToAsync<N>(pub N);
 
 impl<N> SyncToAsync<N> {
@@ -68,6 +70,7 @@ where
 
 /// Async counterpart of [`Inverter`](crate::decorator::Inverter): flips `Success` ↔ `Failure`
 /// and preserves `Running` and `Interrupted`.
+#[derive(Debug, Clone)]
 pub struct AsyncInverter<N>(pub N);
 
 impl<N> AsyncInverter<N> {
@@ -114,6 +117,7 @@ where
 
 /// Async counterpart of [`ForceSuccess`](crate::decorator::ForceSuccess): maps `Failure` → `Success`
 /// while preserving `Success`, `Running`, and `Interrupted`.
+#[derive(Debug, Clone)]
 pub struct AsyncForceSuccess<N>(pub N);
 
 impl<N> AsyncForceSuccess<N> {
@@ -159,6 +163,7 @@ where
 
 /// Async counterpart of [`ForceFailure`](crate::decorator::ForceFailure): maps `Success` → `Failure`
 /// while preserving `Failure`, `Running`, and `Interrupted`.
+#[derive(Debug, Clone)]
 pub struct AsyncForceFailure<N>(pub N);
 
 impl<N> AsyncForceFailure<N> {
@@ -205,6 +210,7 @@ where
 /// Async counterpart of [`Repeat`](crate::decorator::Repeat): re-runs `inner` up to `max` times
 /// (`None` = infinite). Returns `Success` after `N` completions, or `Failure` immediately if
 /// `inner` fails.
+#[derive(Debug, Clone)]
 pub struct AsyncRepeat<N> {
     /// The inner async node re-ticked each loop iteration.
     pub inner: N,
@@ -297,6 +303,7 @@ where
 
 /// Async counterpart of [`Retry`](crate::decorator::Retry): retries `inner` after `Failure`
 /// up to `max` total attempts (`None` = retry until `Success`).
+#[derive(Debug, Clone)]
 pub struct AsyncRetry<N> {
     /// The inner async node retried on each `Failure`.
     pub inner: N,
@@ -396,6 +403,16 @@ pub struct AsyncNodeMapState<N, S, ToInner, FromInner> {
     _s: PhantomData<fn(S) -> S>,
 }
 
+impl<N: fmt::Debug, S, ToInner, FromInner> fmt::Debug
+    for AsyncNodeMapState<N, S, ToInner, FromInner>
+{
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AsyncNodeMapState")
+            .field("inner", &self.inner)
+            .finish_non_exhaustive()
+    }
+}
+
 impl<N, S, ToInner, FromInner> AsyncNodeMapState<N, S, ToInner, FromInner> {
     /// Wrap `inner` with `to_inner` (outer→inner state) and `from_inner` (inner→outer state).
     #[must_use]
@@ -461,6 +478,7 @@ enum AsyncBranchState {
 ///
 /// Tracks the active running branch across ticks so a `Running` branch is resumed directly
 /// without re-evaluating `condition`.
+#[derive(Debug, Clone)]
 pub struct AsyncIfThenElse<C, T, E> {
     condition: C,
     then_branch: T,
@@ -612,6 +630,7 @@ where
 /// inner future is dropped. On timeout, calls `inner.interrupt().await` and `inner.reset().await`,
 /// then returns `Outcome::Failure(snapshot)`.
 #[cfg(feature = "async")]
+#[derive(Debug, Clone)]
 pub struct AsyncTimeout<N> {
     inner: N,
     duration: Duration,

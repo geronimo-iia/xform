@@ -2,6 +2,7 @@
 //! `ConcurrentAsyncParallel`, `ConcurrentAsyncRace`.
 use alloc::boxed::Box;
 use alloc::vec::Vec;
+use core::fmt;
 
 use crate::async_node::{AsyncNode, DynAsyncNode};
 use crate::node::{Outcome, ParallelPolicy};
@@ -20,6 +21,15 @@ impl<Stim: Send, S: Send> AsyncSequence<Stim, S> {
             children,
             current: 0,
         }
+    }
+}
+
+impl<Stim: Send, S: Send> fmt::Debug for AsyncSequence<Stim, S> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AsyncSequence")
+            .field("children_len", &self.children.len())
+            .field("current", &self.current)
+            .finish()
     }
 }
 
@@ -98,6 +108,15 @@ impl<Stim: Send, S: Send> AsyncSelector<Stim, S> {
     }
 }
 
+impl<Stim: Send, S: Send> fmt::Debug for AsyncSelector<Stim, S> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AsyncSelector")
+            .field("children_len", &self.children.len())
+            .field("current", &self.current)
+            .finish()
+    }
+}
+
 impl<Stim, S> AsyncNode<Stim> for AsyncSelector<Stim, S>
 where
     Stim: Send + Clone,
@@ -172,6 +191,15 @@ impl<Stim: Send, S: Send> AsyncParallel<Stim, S> {
     /// Construct an `AsyncParallel` node with the given children and merge policy.
     pub fn new(children: Vec<Box<dyn DynAsyncNode<Stim, S>>>, policy: ParallelPolicy) -> Self {
         AsyncParallel { children, policy }
+    }
+}
+
+impl<Stim: Send, S: Send> fmt::Debug for AsyncParallel<Stim, S> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AsyncParallel")
+            .field("children_len", &self.children.len())
+            .field("policy", &self.policy)
+            .finish()
     }
 }
 
@@ -286,6 +314,15 @@ impl<Stim: Send, S: Send> ConcurrentAsyncParallel<Stim, S> {
     }
 }
 
+impl<Stim: Send, S: Send> fmt::Debug for ConcurrentAsyncParallel<Stim, S> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ConcurrentAsyncParallel")
+            .field("children_len", &self.children.len())
+            .field("policy", &self.policy)
+            .finish()
+    }
+}
+
 impl<Stim, S> AsyncNode<Stim> for ConcurrentAsyncParallel<Stim, S>
 where
     Stim: Send + Clone,
@@ -396,6 +433,14 @@ impl<Stim: Send, S: Send> ConcurrentAsyncRace<Stim, S> {
     #[must_use]
     pub fn new(children: Vec<Box<dyn DynAsyncNode<Stim, S>>>) -> Self {
         ConcurrentAsyncRace { children }
+    }
+}
+
+impl<Stim: Send, S: Send> fmt::Debug for ConcurrentAsyncRace<Stim, S> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ConcurrentAsyncRace")
+            .field("children_len", &self.children.len())
+            .finish()
     }
 }
 

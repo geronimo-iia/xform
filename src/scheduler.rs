@@ -3,16 +3,18 @@ use alloc::boxed::Box;
 use alloc::collections::VecDeque;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
+use core::fmt;
 use core::sync::atomic::{AtomicBool, Ordering};
 
 /// Opaque handle attached to `UnitResult::Yield`. The scheduler holds it and
 /// resumes the suspended step by signalling `SchedulerHandle::resume()`.
 ///
 /// Cloning a `YieldToken` shares the same readiness flag (both clones see the resume).
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct YieldToken(Arc<AtomicBool>);
 
 /// Caller-side handle paired with a `YieldToken`. Call `resume()` to unblock.
+#[derive(Debug)]
 pub struct SchedulerHandle(Arc<AtomicBool>);
 
 impl YieldToken {
@@ -48,6 +50,14 @@ pub struct SimpleScheduler<S, O> {
 impl<S, O> Default for SimpleScheduler<S, O> {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+impl<S, O> fmt::Debug for SimpleScheduler<S, O> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SimpleScheduler")
+            .field("queued", &self.queue.len())
+            .finish()
     }
 }
 

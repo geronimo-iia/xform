@@ -3683,3 +3683,569 @@ mod phase3_describe_tests {
         }
     }
 }
+
+mod phase4_tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use xform::prelude::*;
+
+    // ---- Task 1: XformError & try_new constructors ----
+
+    #[test]
+    fn xform_error_display_and_std_error_and_try_new() {
+        assert_eq!(
+            BatchDriver::try_new(vec![1, 2, 3], 0).unwrap_err(),
+            XformError::InvalidBatchSize
+        );
+        let batch = BatchDriver::try_new(vec![1, 2, 3, 4, 5], 2).expect("valid batch size");
+        assert_eq!(
+            batch.run_batched(Collect::new()),
+            vec![vec![1, 2], vec![3, 4], vec![5]]
+        );
+
+        assert_eq!(Chunk::try_new(0).unwrap_err(), XformError::InvalidChunkSize);
+        assert_eq!(Chunk::try_new(3).expect("valid chunk").size(), 3);
+
+        assert_eq!(
+            Window::try_new(0).unwrap_err(),
+            XformError::InvalidWindowSize
+        );
+        assert_eq!(Window::try_new(2).expect("valid window").size(), 2);
+
+        let empty_err =
+            Parallel::<i32, ()>::try_new(vec![], ParallelPolicy::RequireAll).unwrap_err();
+        assert_eq!(empty_err, XformError::EmptyComposite);
+
+        let threshold_err = Parallel::<i32, ()>::try_new(
+            vec![Box::new(AlwaysSucceed::new()), Box::new(AlwaysFail::new())],
+            ParallelPolicy::RequireN(3),
+        )
+        .unwrap_err();
+        assert_eq!(
+            threshold_err,
+            XformError::InvalidThreshold {
+                required: 3,
+                total: 2,
+            }
+        );
+
+        let valid_parallel = Parallel::<i32, ()>::try_new(
+            vec![Box::new(AlwaysSucceed::new()), Box::new(AlwaysFail::new())],
+            ParallelPolicy::RequireN(1),
+        )
+        .expect("valid parallel");
+        assert_eq!(valid_parallel.init().len(), 2);
+
+        // Verify Display + core::error::Error trait object compatibility.
+        let errs: [&dyn core::error::Error; 5] = [
+            &XformError::InvalidBatchSize,
+            &XformError::InvalidChunkSize,
+            &XformError::InvalidWindowSize,
+            &XformError::InvalidThreshold {
+                required: 4,
+                total: 2,
+            },
+            &XformError::EmptyComposite,
+        ];
+        for e in errs {
+            assert!(!e.to_string().is_empty());
+        }
+    }
+
+    // ---- Task 2: New transducers & PartitionReducer ----
+
+    #[test]
+    fn chunk_flushes_remainder_and_handles_exact_empty_and_take() {
+        let with_rem = transduce(Chunk::new(3).apply(Collect::new()), 1..=7);
+        assert_eq!(with_rem, vec![vec![1, 2, 3], vec![4, 5, 6], vec![7]]);
+
+        let exact = transduce(Chunk::new(2).apply(Collect::new()), 1..=4);
+        assert_eq!(exact, vec![vec![1, 2], vec![3, 4]]);
+
+        let empty: Vec<Vec<i32>> = transduce(Chunk::new(3).apply(Collect::new()), []);
+        assert!(empty.is_empty());
+
+        let early = transduce(Chunk::new(2).then(Take(1)).apply(Collect::new()), 1..=7);
+        assert_eq!(early, vec![vec![1, 2]]);
+    }
+
+    #[test]
+    fn dedupe_and_dedupe_by_without_clone() {
+        let deduped = transduce(
+            Dedupe::new().apply(Collect::new()),
+            [1, 1, 2, 2, 2, 1, 3, 3],
+        );
+        assert_eq!(deduped, vec![1, 2, 1, 3]);
+
+        // Non-Clone item proves DedupeBy does not clone values.
+        #[derive(Debug, PartialEq, Eq)]
+        struct Reading {
+            sensor: u8,
+            val: i32,
+        }
+        let readings = vec![
+            Reading { sensor: 1, val: 10 },
+            Reading { sensor: 1, val: 11 },
+            Reading { sensor: 2, val: 20 },
+            Reading { sensor: 1, val: 12 },
+        ];
+        let out = transduce(
+            DedupeBy::new(|r: &Reading| r.sensor).apply(Collect::new()),
+            readings,
+        );
+        assert_eq!(
+            out,
+            vec![
+                Reading { sensor: 1, val: 10 },
+                Reading { sensor: 2, val: 20 },
+                Reading { sensor: 1, val: 12 },
+            ]
+        );
+    }
+
+    #[test]
+    fn window_sliding_and_short_streams() {
+        let wins = transduce(Window::new(3).apply(Collect::new()), 1..=5);
+        assert_eq!(wins, vec![vec![1, 2, 3], vec![2, 3, 4], vec![3, 4, 5]]);
+
+        let short = transduce(Window::new(4).apply(Collect::new()), 1..=3);
+        assert!(short.is_empty());
+
+        let single = transduce(Window::new(1).apply(Collect::new()), [10, 20]);
+        assert_eq!(single, vec![vec![10], vec![20]]);
+    }
+
+    #[test]
+    fn skip_skip_while_inspect_filter_map_and_enumerate() {
+        let skipped = transduce(Skip(2).apply(Collect::new()), [10, 20, 30, 40]);
+        assert_eq!(skipped, vec![30, 40]);
+
+        let skipped_all = transduce(Skip::new(10).apply(Collect::new()), [1, 2]);
+        assert!(skipped_all.is_empty());
+
+        let sw = transduce(
+            SkipWhile::new(|x: &i32| *x < 3).apply(Collect::new()),
+            [1, 2, 3, 1, 4],
+        );
+        assert_eq!(sw, vec![3, 1, 4]);
+
+        let mut observed = Vec::new();
+        let piped = transduce(
+            Inspect::new(|x: &i32| observed.push(*x))
+                .then(FilterMap::new(|x: i32| (x % 2 == 0).then_some(x * 10)))
+                .then(Enumerate::new())
+                .apply(Collect::new()),
+            1..=5,
+        );
+        assert_eq!(observed, vec![1, 2, 3, 4, 5]);
+        assert_eq!(piped, vec![(0, 20), (1, 40)]);
+    }
+
+    #[test]
+    fn partition_reducer_zero_clone_and_dual_done_termination() {
+        // Non-Clone item proves zero-clone routing.
+        #[derive(Debug, PartialEq, Eq)]
+        struct Item(i32);
+
+        let items = (1..=10).map(Item);
+        let mut seen = 0usize;
+        let part = PartitionReducer::new(
+            |item: &Item| {
+                seen += 1;
+                item.0 % 2 == 0
+            },
+            Take(2).apply(Collect::new()),
+            Take(1).apply(Collect::new()),
+        );
+        let (evens, odds) = transduce(part, items);
+        assert_eq!(evens, vec![Item(2), Item(4)]);
+        assert_eq!(odds, vec![Item(1)]);
+        // 1 -> odds (done!), 2 -> evens (1), 3 -> odds skipped, 4 -> evens (done! both done => stop)
+        assert_eq!(seen, 4);
+    }
+
+    // ---- Task 3: Reactive bridge & TimedInput ----
+
+    #[test]
+    fn transducer_reactive_default_and_custom_error_handler_and_early_done() {
+        let pipeline = Map(|x: i32| x * 2).apply(Collect::new());
+        let out = reactive_transduce(
+            TransducerReactive::new(pipeline),
+            [Ok(1), Ok(2), Err("boom"), Ok(3)],
+        );
+        assert_eq!(out, vec![2, 4]);
+
+        let pipeline2 = Map(|x: i32| x * 2).apply(Collect::new());
+        let recovered = reactive_transduce(
+            TransducerReactive::with_on_error(pipeline2, |mut acc: Vec<i32>, err: &str| {
+                if err == "boom" {
+                    acc.push(-1);
+                }
+                acc
+            }),
+            [Ok(1), Ok(2), Err("boom"), Ok(3)],
+        );
+        assert_eq!(recovered, vec![2, 4, -1]);
+
+        let early = reactive_transduce(
+            TransducerReactive::<_, &str>::new(Take(2).apply(Collect::new())),
+            [Ok(10), Ok(20), Ok(30), Err("never reached")],
+        );
+        assert_eq!(early, vec![10, 20]);
+    }
+
+    #[test]
+    fn timed_input_debounce_and_throttle_are_pure_and_deterministic() {
+        use TimedInput::{Tick, Value};
+
+        let debounced = transduce(
+            Debounce::new(2).apply(Collect::new()),
+            [
+                Value(1),
+                Tick,
+                Value(2),
+                Tick,
+                Tick, // emits 2
+                Tick, // no pending value
+                Value(3),
+                Value(4),
+                Tick, // only 1 tick; flushed in complete()
+            ],
+        );
+        assert_eq!(debounced, vec![2, 4]);
+
+        let zero_debounce = transduce(
+            Debounce::new(0).apply(Collect::new()),
+            [Value(1), Value(2), Tick, Value(3)],
+        );
+        assert_eq!(zero_debounce, vec![1, 2, 3]);
+
+        let throttled = transduce(
+            Throttle::new(2).apply(Collect::new()),
+            [
+                Value(1), // emit 1, cooldown=2
+                Value(2), // suppressed
+                Tick,     // cooldown=1
+                Value(3), // suppressed
+                Tick,     // cooldown=0
+                Value(4), // emit 4, cooldown=2
+                Value(5), // suppressed
+                Tick,     // cooldown=1
+                Tick,     // cooldown=0
+                Tick,     // stays 0
+                Value(6), // emit 6
+            ],
+        );
+        assert_eq!(throttled, vec![1, 4, 6]);
+
+        let zero_throttle = transduce(
+            Throttle::new(0).apply(Collect::new()),
+            [Value(10), Value(20)],
+        );
+        assert_eq!(zero_throttle, vec![10, 20]);
+    }
+
+    #[cfg(feature = "async")]
+    #[tokio::test]
+    async fn async_reactive_transduce_handles_ok_done_and_error() {
+        use core::pin::Pin;
+        use core::task::{Context, Poll};
+        use std::collections::VecDeque;
+
+        struct VecStream<T>(VecDeque<T>);
+        impl<T: Unpin> futures_core::Stream for VecStream<T> {
+            type Item = T;
+            fn poll_next(mut self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Option<T>> {
+                Poll::Ready(self.0.pop_front())
+            }
+        }
+
+        let stream = VecStream(VecDeque::from([Ok(1), Ok(2), Ok(3)]));
+        let ok_res = async_reactive_transduce(
+            TransducerReactive::<_, &str>::new(Map(|x: i32| x + 10).apply(Collect::new())),
+            stream,
+        )
+        .await;
+        assert_eq!(ok_res, vec![11, 12, 13]);
+
+        let err_stream = VecStream(VecDeque::from([Ok(1), Err("fail"), Ok(2)]));
+        let err_res = async_reactive_transduce(
+            TransducerReactive::with_on_error(Collect::new(), |mut acc: Vec<i32>, _: &str| {
+                acc.push(-99);
+                acc
+            }),
+            err_stream,
+        )
+        .await;
+        assert_eq!(err_res, vec![1, -99]);
+
+        let done_stream = VecStream(VecDeque::from([Ok(1), Ok(2), Err("ignored")]));
+        let done_res = async_reactive_transduce(
+            TransducerReactive::<_, &str>::new(Take(1).apply(Collect::new())),
+            done_stream,
+        )
+        .await;
+        assert_eq!(done_res, vec![1]);
+    }
+
+    // ---- Task 4: Switch composite ----
+
+    struct TrackedWait {
+        ticks: usize,
+        elapsed: usize,
+        interrupts: Arc<AtomicUsize>,
+        resets: Arc<AtomicUsize>,
+        tag: &'static str,
+    }
+
+    impl Node<&'static str> for TrackedWait {
+        type State = Vec<&'static str>;
+
+        fn init(&self) -> Self::State {
+            Vec::new()
+        }
+
+        fn step(&mut self, mut state: Self::State, _input: &'static str) -> Outcome<Self::State> {
+            state.push(self.tag);
+            if self.elapsed < self.ticks {
+                self.elapsed += 1;
+                Outcome::Running(state)
+            } else {
+                self.elapsed = 0;
+                Outcome::Success(state)
+            }
+        }
+
+        fn reset(&mut self) {
+            self.elapsed = 0;
+            self.resets.fetch_add(1, Ordering::SeqCst);
+        }
+
+        fn interrupt(&mut self) {
+            self.interrupts.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    #[test]
+    fn switch_routes_and_preempts_previous_running_branch_on_key_change() {
+        let a_int = Arc::new(AtomicUsize::new(0));
+        let a_rst = Arc::new(AtomicUsize::new(0));
+        let d_int = Arc::new(AtomicUsize::new(0));
+        let d_rst = Arc::new(AtomicUsize::new(0));
+
+        let mut sw = Switch::new(|_s: &Vec<&'static str>, stim: &&'static str| *stim)
+            .case(
+                "a",
+                TrackedWait {
+                    ticks: 2,
+                    elapsed: 0,
+                    interrupts: Arc::clone(&a_int),
+                    resets: Arc::clone(&a_rst),
+                    tag: "A",
+                },
+            )
+            .case(
+                "b",
+                action(|mut s: Vec<&'static str>, _| {
+                    s.push("B");
+                    Outcome::Success(s)
+                }),
+            )
+            .with_default(TrackedWait {
+                ticks: 2,
+                elapsed: 0,
+                interrupts: Arc::clone(&d_int),
+                resets: Arc::clone(&d_rst),
+                tag: "DEFAULT",
+            });
+
+        let s = sw.init();
+        // Tick 1: "a" starts running
+        let Outcome::Running(s) = sw.step(s, "a") else {
+            panic!("expected Running");
+        };
+        assert_eq!(a_int.load(Ordering::SeqCst), 0);
+
+        // Tick 2: key switches to "b" -> "a" is interrupted & reset
+        let Outcome::Success(s) = sw.step(s, "b") else {
+            panic!("expected Success");
+        };
+        assert_eq!(a_int.load(Ordering::SeqCst), 1);
+        assert_eq!(a_rst.load(Ordering::SeqCst), 1);
+
+        // Tick 3: unknown key -> default starts running
+        let Outcome::Running(s) = sw.step(s, "unknown") else {
+            panic!("expected Running from default");
+        };
+        assert_eq!(d_int.load(Ordering::SeqCst), 0);
+
+        // Tick 4: key switches back to "a" -> default is interrupted & reset
+        let Outcome::Running(s) = sw.step(s, "a") else {
+            panic!("expected Running from a");
+        };
+        assert_eq!(d_int.load(Ordering::SeqCst), 1);
+        assert_eq!(d_rst.load(Ordering::SeqCst), 1);
+        assert_eq!(s, vec!["A", "B", "DEFAULT", "A"]);
+
+        // Switch without default fails on unmatched key and preempts running case.
+        let mut sw_no_default = Switch::new(|_s: &(), stim: &u8| *stim).case(1u8, Wait::new(2));
+        assert_eq!(sw_no_default.step((), 1), Outcome::Running(()));
+        assert_eq!(sw_no_default.step((), 99), Outcome::Failure(()));
+    }
+
+    // ---- Task 5: Macros, Tracing, Prelude, Describe & Debug ----
+
+    #[test]
+    fn composite_macros_handle_heterogeneous_children_and_empty() {
+        let mut seq: Sequence<i32, i32> = sequence![
+            condition(|x: &i32| *x > 0),
+            action(|s: i32, x: i32| Outcome::Success(s + x)),
+            AlwaysSucceed::new(),
+        ];
+        assert_eq!(seq.step(1, 4), Outcome::Success(5));
+        assert_eq!(seq.step(1, -1), Outcome::Failure(1));
+
+        let mut empty_seq: Sequence<i32, ()> = sequence![];
+        assert_eq!(empty_seq.step((), 0), Outcome::Success(()));
+
+        let mut rseq: ReactiveSequence<i32, ()> =
+            reactive_sequence![condition(|x: &i32| *x > 0), Wait::new(1)];
+        assert_eq!(rseq.step((), 1), Outcome::Running(()));
+        assert_eq!(rseq.step((), -1), Outcome::Failure(()));
+
+        let mut sel: Selector<i32, i32> = selector![
+            condition(|x: &i32| *x > 10),
+            action(|s: i32, x: i32| Outcome::Success(s + x)),
+        ];
+        assert_eq!(sel.step(0, 5), Outcome::Success(5));
+
+        let mut rsel: ReactiveSelector<i32, ()> =
+            reactive_selector![condition(|x: &i32| *x > 10), Wait::new(1)];
+        assert_eq!(rsel.step((), 1), Outcome::Running(()));
+        assert_eq!(rsel.step((), 20), Outcome::Success(()));
+
+        let mut par: Parallel<i32, ()> = parallel![
+            ParallelPolicy::RequireAll;
+            condition(|x: &i32| *x > 0),
+            AlwaysSucceed::new(),
+        ];
+        let states = par.init();
+        assert_eq!(par.step(states, 1), Outcome::Success(vec![(), ()]));
+    }
+
+    #[cfg(feature = "tracing")]
+    #[test]
+    fn traced_node_and_reducer_forward_execution() {
+        let mut node = Traced::new("add_step", action(|s: i32, x: i32| Outcome::Success(s + x)));
+        assert_eq!(node.name(), "add_step");
+        let s = node.init();
+        assert_eq!(node.step(s, 7), Outcome::Success(7));
+        node.reset();
+        node.interrupt();
+        let _inner = node.into_inner();
+
+        let pipeline = TracedReducer::new("double_sum", Map(|x: i32| x * 2).apply(Collect::new()));
+        assert_eq!(pipeline.name(), "double_sum");
+        let res = transduce(pipeline, [1, 2, 3]);
+        assert_eq!(res, vec![2, 4, 6]);
+    }
+
+    #[cfg(all(feature = "tracing", feature = "async-nodes"))]
+    #[tokio::test]
+    async fn async_traced_forwards_execution() {
+        let mut node = AsyncTraced::new(
+            "async_add",
+            SyncToAsync::new(action(|s: i32, x: i32| Outcome::Success(s + x))),
+        );
+        assert_eq!(node.name(), "async_add");
+        let s = node.init().await;
+        assert_eq!(node.step(s, 9).await, Outcome::Success(9));
+        node.reset().await;
+        node.interrupt().await;
+        let _inner = node.into_inner();
+    }
+
+    #[cfg(feature = "describe")]
+    #[test]
+    fn describe_impls_for_phase4_types() {
+        assert_eq!(Chunk::new(2).describe().name, "Chunk");
+        assert_eq!(Dedupe::new().describe().name, "Dedupe");
+        assert_eq!(
+            DedupeBy::<_, i32>::new(|x: &i32| *x).describe().name,
+            "DedupeBy"
+        );
+        assert_eq!(Window::new(2).describe().name, "Window");
+        assert_eq!(Skip(1).describe().name, "Skip");
+        assert_eq!(
+            SkipWhile::new(|x: &i32| *x < 0).describe().name,
+            "SkipWhile"
+        );
+        assert_eq!(Inspect::new(|_: &i32| {}).describe().name, "Inspect");
+        assert_eq!(
+            FilterMap::new(|x: i32| Some(x)).describe().name,
+            "FilterMap"
+        );
+        assert_eq!(Enumerate::new().describe().name, "Enumerate");
+        assert_eq!(Debounce::new(2).describe().name, "Debounce");
+        assert_eq!(Throttle::new(2).describe().name, "Throttle");
+
+        let part = PartitionReducer::new(|x: &i32| *x > 0, Collect::<i32>::new(), Count::new());
+        let p_desc = part.describe();
+        assert_eq!(p_desc.name, "PartitionReducer");
+        assert_eq!(p_desc.kind, NodeKind::FanOut);
+        assert_eq!(p_desc.children.len(), 2);
+
+        let rx =
+            TransducerReactive::<_, &str>::new(Chunk::new(2).apply(Collect::<Vec<i32>>::new()));
+        let rx_desc = rx.describe();
+        assert_eq!(rx_desc.name, "TransducerReactive");
+        assert_eq!(rx_desc.children[0].name, "Chunk");
+
+        let sw = Switch::new(|_: &(), x: &i32| *x)
+            .case(1, AlwaysSucceed::new())
+            .with_default(AlwaysFail::new());
+        let sw_desc = sw.describe();
+        assert_eq!(sw_desc.name, "Switch");
+        assert_eq!(sw_desc.kind, NodeKind::Composite);
+        assert_eq!(sw_desc.children.len(), 2);
+
+        #[cfg(feature = "tracing")]
+        {
+            let traced = Traced::new("t", AlwaysSucceed::<()>::new());
+            assert_eq!(traced.describe().name, "Traced");
+            let tr_red = TracedReducer::new("r", Collect::<i32>::new());
+            assert_eq!(tr_red.describe().name, "TracedReducer");
+        }
+    }
+
+    #[test]
+    fn debug_impls_on_public_types() {
+        assert!(format!("{:?}", Chunk::new(2)).contains("Chunk"));
+        assert!(format!("{:?}", Window::new(3)).contains("Window"));
+        assert!(format!("{:?}", Dedupe::new()).contains("Dedupe"));
+        assert!(format!("{:?}", DedupeBy::<_, i32>::new(|x: &i32| *x)).contains("DedupeBy"));
+        assert!(format!("{:?}", Map(|x: i32| x + 1)).contains("Map"));
+        assert!(format!("{:?}", Filter(|x: &i32| *x > 0)).contains("Filter"));
+        assert!(
+            format!(
+                "{:?}",
+                PartitionReducer::new(|x: &i32| *x > 0, Collect::<i32>::new(), Count::new())
+            )
+            .contains("PartitionReducer")
+        );
+        assert!(format!("{:?}", Debounce::new(2)).contains("Debounce"));
+        assert!(format!("{:?}", Throttle::new(2)).contains("Throttle"));
+        assert!(
+            format!(
+                "{:?}",
+                TransducerReactive::<_, ()>::new(Collect::<i32>::new())
+            )
+            .contains("TransducerReactive")
+        );
+        let seq: Sequence<i32, ()> = sequence![AlwaysSucceed::new()];
+        assert!(format!("{seq:?}").contains("Sequence"));
+        let sw = Switch::new(|_: &(), x: &i32| *x).case(1, AlwaysSucceed::new());
+        assert!(format!("{sw:?}").contains("Switch"));
+    }
+}
