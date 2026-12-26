@@ -1116,9 +1116,7 @@ mod async_node_tests {
         #[async_trait::async_trait]
         impl AsyncNode<()> for CountStep {
             type State = ();
-            async fn init(&self) -> () {
-                ()
-            }
+            async fn init(&self) {}
             async fn step(&mut self, _: (), _: ()) -> Outcome<()> {
                 self.counter.fetch_add(1, Ordering::SeqCst);
                 Outcome::Success(())

@@ -279,7 +279,7 @@ where
         let futures: Vec<_> = self
             .children
             .iter_mut()
-            .zip(states.into_iter())
+            .zip(states)
             .map(|(child, s)| child.dyn_async_step(s, input.clone()))
             .collect();
         let outcomes: Vec<Outcome<S>> = join_all(futures).await;

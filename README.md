@@ -3,7 +3,7 @@
 [![CI](https://github.com/geronimo-iia/xform/actions/workflows/ci.yml/badge.svg)](https://github.com/geronimo-iia/xform/actions/workflows/ci.yml)
 [![docs.rs](https://docs.rs/xform/badge.svg)](https://docs.rs/xform)
 [![Crates.io](https://img.shields.io/crates/v/xform.svg)](https://crates.io/crates/xform)
-[![MSRV](https://img.shields.io/badge/rustc-1.85+-blue.svg)](https://blog.rust-lang.org/2025/02/20/Rust-1.85.0.html)
+[![MSRV](https://img.shields.io/badge/rustc-1.100+-blue.svg)](https://www.rust-lang.org)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE)
 
 Composable transformation primitives for Rust.

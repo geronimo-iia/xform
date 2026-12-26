@@ -2,7 +2,7 @@
 name = "xform"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.100"
 license = "MIT OR Apache-2.0"
 description = "Composable transformation primitives: transducers, monadic composition, observable and behavior-tree unification"
 repository = "https://github.com/geronimo-iia/xform"
