@@ -1,9 +1,12 @@
 //! Core synchronous and asynchronous transducer traits, step control flow, and macro witnesses.
 
+use alloc::collections::VecDeque;
 use alloc::vec::Vec;
 use core::future::{Future, ready};
 use core::marker::PhantomData;
 use core::ops::ControlFlow;
+
+use crate::compose::{Piped, Then};
 
 /// Internal step control-flow signal distinguishing stage exhaustion from downstream closure.
 #[must_use]
@@ -58,6 +61,52 @@ impl From<StepFlow> for ControlFlow<()> {
     #[inline]
     fn from(flow: StepFlow) -> Self {
         flow.into_control_flow()
+    }
+}
+
+/// Lending asynchronous item sink enabling zero-allocation lockstep composition across `.await`
+/// points without `AsyncFnMut` HRTB `Send` limitations.
+#[doc(hidden)]
+pub trait AsyncSink<Item>: Send {
+    type Err: Send;
+
+    fn emit(
+        &mut self,
+        item: Item,
+    ) -> impl Future<Output = Result<ControlFlow<()>, Self::Err>> + Send;
+}
+
+/// Adapter wrapping a user-facing `FnMut(Item) -> Fut` closure into an [`AsyncSink`].
+#[doc(hidden)]
+pub struct FnSink<F, Err> {
+    f: F,
+    _err: PhantomData<fn() -> Err>,
+}
+
+impl<F, Err> FnSink<F, Err> {
+    #[inline]
+    #[must_use]
+    pub const fn new(f: F) -> Self {
+        Self {
+            f,
+            _err: PhantomData,
+        }
+    }
+}
+
+impl<Item: Send, Err: Send, F, Fut> AsyncSink<Item> for FnSink<F, Err>
+where
+    F: FnMut(Item) -> Fut + Send,
+    Fut: Future<Output = Result<ControlFlow<()>, Err>> + Send,
+{
+    type Err = Err;
+
+    #[inline]
+    fn emit(
+        &mut self,
+        item: Item,
+    ) -> impl Future<Output = Result<ControlFlow<()>, Self::Err>> + Send {
+        (self.f)(item)
     }
 }
 
@@ -132,6 +181,88 @@ pub trait SyncTransducer<In>: Sized {
             Ok(ControlFlow::Continue(()))
         })?;
         Ok(out)
+    }
+
+    /// Composes `self` followed by `next` into a unified [`Then<Self, Next>`] transducer.
+    #[inline]
+    fn then<Next>(self, next: Next) -> Then<Self, Next>
+    where
+        Next: SyncTransducer<Self::Out, Err = Self::Err>,
+    {
+        Then::new(self, next)
+    }
+
+    /// Internal fallible-upstream pull adapter used by [`Then::into_iter_sync`] for zero-box
+    /// lazy composition. Overridden with a zero-allocation state machine by all macro-generated
+    /// pipelines.
+    #[doc(hidden)]
+    fn __into_try_iter_sync<I>(
+        mut self,
+        upstream: I,
+    ) -> impl Iterator<Item = Result<Self::Out, Self::Err>>
+    where
+        I: IntoIterator<Item = Result<In, Self::Err>>,
+    {
+        let mut up = upstream.into_iter();
+        let mut buf: VecDeque<Result<Self::Out, Self::Err>> = VecDeque::new();
+        let mut source_done = false;
+        let mut flushed = false;
+        let mut done = false;
+
+        core::iter::from_fn(move || {
+            loop {
+                if let Some(res) = buf.pop_front() {
+                    if res.is_err() {
+                        done = true;
+                    }
+                    return Some(res);
+                }
+                if done {
+                    return None;
+                }
+                if !source_done {
+                    match up.next() {
+                        Some(Ok(val)) => {
+                            match self.push_sync(val, |item| {
+                                buf.push_back(Ok(item));
+                                Ok(ControlFlow::Continue(()))
+                            }) {
+                                Ok(StepFlow::Continue) => {}
+                                Ok(StepFlow::SourceDone) => {
+                                    source_done = true;
+                                }
+                                Ok(StepFlow::SinkClosed) => {
+                                    done = true;
+                                }
+                                Err(err) => {
+                                    buf.push_back(Err(err));
+                                }
+                            }
+                            continue;
+                        }
+                        Some(Err(err)) => {
+                            done = true;
+                            return Some(Err(err));
+                        }
+                        None => {
+                            source_done = true;
+                        }
+                    }
+                }
+                if !flushed {
+                    flushed = true;
+                    if let Err(err) = self.flush_sync(|item| {
+                        buf.push_back(Ok(item));
+                        Ok(ControlFlow::Continue(()))
+                    }) {
+                        buf.push_back(Err(err));
+                    }
+                    continue;
+                }
+                done = true;
+                return None;
+            }
+        })
     }
 }
 
@@ -220,6 +351,15 @@ pub trait AsyncTransducer<In>: Sized + Send {
         }
     }
 
+    /// Composes `self` followed by `next` into a unified [`Then<Self, Next>`] async transducer.
+    #[inline]
+    fn then_async<Next>(self, next: Next) -> Then<Self, Next>
+    where
+        Next: AsyncTransducer<Self::Out, Err = Self::Err>,
+    {
+        Then::new(self, next)
+    }
+
     /// Optional earliest timer deadline for time-windowed stages (`chunk_timeout`).
     #[cfg(feature = "std")]
     fn next_deadline(&self) -> Option<std::time::Instant> {
@@ -238,6 +378,88 @@ pub trait AsyncTransducer<In>: Sized + Send {
         Fut: Future<Output = Result<ControlFlow<()>, Self::Err>> + Send,
     {
         async { Ok(StepFlow::Continue) }
+    }
+
+    /// Internal lending-sink timeout poll path overridden by [`Then`] and `chunk_timeout`.
+    #[cfg(feature = "std")]
+    #[doc(hidden)]
+    fn __poll_timeout_sink_async<S>(
+        &mut self,
+        now: std::time::Instant,
+        sink: &mut S,
+    ) -> impl Future<Output = Result<StepFlow, Self::Err>> + Send
+    where
+        S: AsyncSink<Self::Out, Err = Self::Err>,
+    {
+        async move {
+            let mut buf = Vec::new();
+            let flow = self
+                .poll_timeout_async(now, |item| {
+                    buf.push(item);
+                    ready(Ok(ControlFlow::Continue(())))
+                })
+                .await?;
+            for item in buf {
+                if let ControlFlow::Break(()) = sink.emit(item).await? {
+                    return Ok(StepFlow::SinkClosed);
+                }
+            }
+            Ok(flow)
+        }
+    }
+
+    /// Internal lending-sink push path overridden by macro-generated pipelines and [`Then`].
+    #[doc(hidden)]
+    fn __push_sink_async<S>(
+        &mut self,
+        val: In,
+        sink: &mut S,
+    ) -> impl Future<Output = Result<StepFlow, Self::Err>> + Send
+    where
+        In: Send,
+        S: AsyncSink<Self::Out, Err = Self::Err>,
+    {
+        async move {
+            let mut buf = Vec::new();
+            let flow = self
+                .push_async(val, |item| {
+                    buf.push(item);
+                    ready(Ok(ControlFlow::Continue(())))
+                })
+                .await?;
+            for item in buf {
+                if let ControlFlow::Break(()) = sink.emit(item).await? {
+                    return Ok(StepFlow::SinkClosed);
+                }
+            }
+            Ok(flow)
+        }
+    }
+
+    /// Internal lending-sink flush path overridden by macro-generated pipelines and [`Then`].
+    #[doc(hidden)]
+    fn __flush_sink_async<S>(
+        &mut self,
+        sink: &mut S,
+    ) -> impl Future<Output = Result<StepFlow, Self::Err>> + Send
+    where
+        S: AsyncSink<Self::Out, Err = Self::Err>,
+    {
+        async move {
+            let mut buf = Vec::new();
+            let flow = self
+                .flush_async(|item| {
+                    buf.push(item);
+                    ready(Ok(ControlFlow::Continue(())))
+                })
+                .await?;
+            for item in buf {
+                if let ControlFlow::Break(()) = sink.emit(item).await? {
+                    return Ok(StepFlow::SinkClosed);
+                }
+            }
+            Ok(flow)
+        }
     }
 }
 
@@ -280,6 +502,26 @@ where
 #[inline(always)]
 #[allow(clippy::inline_always)]
 pub const fn check_filter<A, F>(f: F) -> F
+where
+    F: FnMut(&A) -> bool,
+{
+    f
+}
+
+#[doc(hidden)]
+#[inline(always)]
+#[allow(clippy::inline_always)]
+pub const fn check_take_while<A, F>(f: F) -> F
+where
+    F: FnMut(&A) -> bool,
+{
+    f
+}
+
+#[doc(hidden)]
+#[inline(always)]
+#[allow(clippy::inline_always)]
+pub const fn check_skip_while<A, F>(f: F) -> F
 where
     F: FnMut(&A) -> bool,
 {
@@ -333,6 +575,26 @@ pub const fn check_flat_map<A, It, F>(f: F) -> F
 where
     F: FnMut(A) -> It,
     It: IntoIterator,
+{
+    f
+}
+
+#[doc(hidden)]
+#[inline(always)]
+#[allow(clippy::inline_always)]
+pub const fn check_scan<Acc, A, B, F>(f: F) -> F
+where
+    F: FnMut(&mut Acc, A) -> B,
+{
+    f
+}
+
+#[doc(hidden)]
+#[inline(always)]
+#[allow(clippy::inline_always)]
+pub const fn check_reduce<Acc, A, F>(f: F) -> F
+where
+    F: FnMut(&mut Acc, A),
 {
     f
 }
@@ -435,6 +697,13 @@ impl<In, Err> FusedBuilder<In, In, Err, (), ()> {
             state: (),
             _marker: PhantomData,
         }
+    }
+
+    #[inline(always)]
+    #[allow(clippy::inline_always)]
+    #[must_use]
+    pub const fn from_marker(_m: PhantomData<fn() -> (In, Err)>) -> Self {
+        Self::new()
     }
 }
 
@@ -566,6 +835,153 @@ impl<In, Cur, Err, Ops, State> FusedBuilder<In, Cur, Err, Ops, State> {
 
     #[inline(always)]
     #[allow(clippy::inline_always)]
+    pub fn take(self, n: usize) -> FusedBuilder<In, Cur, Err, Ops, (State, usize)> {
+        FusedBuilder {
+            ops: self.ops,
+            state: (self.state, n),
+            _marker: PhantomData,
+        }
+    }
+
+    #[inline(always)]
+    #[allow(clippy::inline_always)]
+    pub fn skip(self, n: usize) -> FusedBuilder<In, Cur, Err, Ops, (State, usize)> {
+        FusedBuilder {
+            ops: self.ops,
+            state: (self.state, n),
+            _marker: PhantomData,
+        }
+    }
+
+    #[inline(always)]
+    #[allow(clippy::inline_always)]
+    pub fn take_while<F>(self, f: F) -> FusedBuilder<In, Cur, Err, (Ops, F), (State, bool)>
+    where
+        F: FnMut(&Cur) -> bool,
+    {
+        let f = check_take_while::<Cur, F>(f);
+        FusedBuilder {
+            ops: (self.ops, f),
+            state: (self.state, true),
+            _marker: PhantomData,
+        }
+    }
+
+    #[inline(always)]
+    #[allow(clippy::inline_always)]
+    pub fn skip_while<F>(self, f: F) -> FusedBuilder<In, Cur, Err, (Ops, F), (State, bool)>
+    where
+        F: FnMut(&Cur) -> bool,
+    {
+        let f = check_skip_while::<Cur, F>(f);
+        FusedBuilder {
+            ops: (self.ops, f),
+            state: (self.state, true),
+            _marker: PhantomData,
+        }
+    }
+
+    #[inline(always)]
+    #[allow(clippy::inline_always)]
+    pub fn enumerate(self) -> FusedBuilder<In, (usize, Cur), Err, Ops, (State, usize)> {
+        FusedBuilder {
+            ops: self.ops,
+            state: (self.state, 0),
+            _marker: PhantomData,
+        }
+    }
+
+    #[inline(always)]
+    #[allow(clippy::inline_always)]
+    pub fn dedup(self) -> FusedBuilder<In, Cur, Err, Ops, (State, Option<Cur>)>
+    where
+        Cur: PartialEq + Clone,
+    {
+        FusedBuilder {
+            ops: self.ops,
+            state: (self.state, None),
+            _marker: PhantomData,
+        }
+    }
+
+    #[inline(always)]
+    #[allow(clippy::inline_always)]
+    pub fn scan<Acc, Next, F>(
+        self,
+        init: Acc,
+        f: F,
+    ) -> FusedBuilder<In, Next, Err, (Ops, F), (State, Acc)>
+    where
+        F: FnMut(&mut Acc, Cur) -> Next,
+    {
+        let f = check_scan::<Acc, Cur, Next, F>(f);
+        FusedBuilder {
+            ops: (self.ops, f),
+            state: (self.state, init),
+            _marker: PhantomData,
+        }
+    }
+
+    #[inline(always)]
+    #[allow(clippy::inline_always)]
+    pub fn reduce<Acc, F>(
+        self,
+        init: Acc,
+        f: F,
+    ) -> FusedBuilder<In, Acc, Err, (Ops, F), (State, Option<Acc>)>
+    where
+        F: FnMut(&mut Acc, Cur),
+    {
+        let f = check_reduce::<Acc, Cur, F>(f);
+        FusedBuilder {
+            ops: (self.ops, f),
+            state: (self.state, Some(init)),
+            _marker: PhantomData,
+        }
+    }
+
+    /// Appends a fixed-size `chunk(n)` stage that flushes partial remainders on completion.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `n == 0`.
+    #[track_caller]
+    #[inline(always)]
+    #[allow(clippy::inline_always)]
+    pub fn chunk(
+        self,
+        n: usize,
+    ) -> FusedBuilder<In, Vec<Cur>, Err, (Ops, usize), (State, Option<Vec<Cur>>)> {
+        assert!(n > 0, "xform!: chunk(n) requires n > 0");
+        FusedBuilder {
+            ops: (self.ops, n),
+            state: (self.state, Some(Vec::new())),
+            _marker: PhantomData,
+        }
+    }
+
+    /// Appends a fixed-size `batch(n)` stage that drops partial remainders on completion.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `n == 0`.
+    #[track_caller]
+    #[inline(always)]
+    #[allow(clippy::inline_always)]
+    pub fn batch(
+        self,
+        n: usize,
+    ) -> FusedBuilder<In, Vec<Cur>, Err, (Ops, usize), (State, Vec<Cur>)> {
+        assert!(n > 0, "xform!: batch(n) requires n > 0");
+        FusedBuilder {
+            ops: (self.ops, n),
+            state: (self.state, Vec::new()),
+            _marker: PhantomData,
+        }
+    }
+
+    #[inline(always)]
+    #[allow(clippy::inline_always)]
     pub fn map_async<Next, Fut, F>(self, f: F) -> FusedBuilder<In, Next, Err, (Ops, F), State>
     where
         F: FnMut(Cur) -> Fut + Send,
@@ -671,6 +1087,83 @@ where
 #[doc(hidden)]
 #[inline(always)]
 #[allow(clippy::inline_always)]
+pub const fn bind_piped_sync<In, Err, Sub>(sub: Sub) -> Piped<Sub>
+where
+    Sub: SyncTransducer<In, Err = Err>,
+{
+    Piped::new(sub)
+}
+
+#[doc(hidden)]
+#[inline(always)]
+#[allow(clippy::inline_always)]
+pub const fn bind_piped_async<In, Err, Sub>(sub: Sub) -> Piped<Sub>
+where
+    Sub: AsyncTransducer<In, Err = Err>,
+{
+    Piped::new(sub)
+}
+
+#[doc(hidden)]
+#[inline(always)]
+#[allow(clippy::inline_always)]
+pub fn chain_sub_sync<In, Err, Prev, Sub>(prev: Prev, sub: Sub) -> Then<Prev, Piped<Sub>>
+where
+    Prev: SyncTransducer<In, Err = Err>,
+    Sub: SyncTransducer<Prev::Out, Err = Err>,
+{
+    Then::new(prev, Piped::new(sub))
+}
+
+#[doc(hidden)]
+#[inline(always)]
+#[allow(clippy::inline_always)]
+pub fn chain_sub_async<In, Err, Prev, Sub>(prev: Prev, sub: Sub) -> Then<Prev, Piped<Sub>>
+where
+    In: Send,
+    Prev: AsyncTransducer<In, Err = Err>,
+    Sub: AsyncTransducer<Prev::Out, Err = Err>,
+{
+    Then::new(prev, Piped::new(sub))
+}
+
+#[doc(hidden)]
+#[inline(always)]
+#[allow(clippy::inline_always)]
+pub fn chain_next_sync<In, Mid, Out, Err, Prev, Next, Make>(
+    prev: Prev,
+    make_next: Make,
+) -> Then<Prev, Next>
+where
+    Prev: SyncTransducer<In, Out = Mid, Err = Err>,
+    Next: SyncTransducer<Mid, Out = Out, Err = Err>,
+    Make: FnOnce(PhantomData<fn() -> (Mid, Err)>) -> Next,
+{
+    Then::new(prev, make_next(PhantomData))
+}
+
+#[doc(hidden)]
+#[inline(always)]
+#[allow(clippy::inline_always)]
+pub fn chain_next_async<In, Mid, Out, Err, Prev, Next, Make>(
+    prev: Prev,
+    make_next: Make,
+) -> Then<Prev, Next>
+where
+    In: Send,
+    Mid: Send,
+    Out: Send,
+    Err: Send,
+    Prev: AsyncTransducer<In, Out = Mid, Err = Err>,
+    Next: AsyncTransducer<Mid, Out = Out, Err = Err>,
+    Make: FnOnce(PhantomData<fn() -> (Mid, Err)>) -> Next,
+{
+    Then::new(prev, make_next(PhantomData))
+}
+
+#[doc(hidden)]
+#[inline(always)]
+#[allow(clippy::inline_always)]
 pub fn make_sync<In, Out, Err, Ops, State, T>(
     builder: FusedBuilder<In, Out, Err, Ops, State>,
     wrap: fn(Fused<Ops::Out, State::Out>) -> T,
@@ -687,6 +1180,38 @@ where
 #[inline(always)]
 #[allow(clippy::inline_always)]
 pub fn make_async<In, Out, Err, Ops, State, T>(
+    builder: FusedBuilder<In, Out, Err, Ops, State>,
+    wrap: fn(Fused<Ops::Out, State::Out>) -> T,
+) -> T
+where
+    Ops: RevInto<()>,
+    State: RevInto<()>,
+    T: AsyncTransducer<In, Out = Out, Err = Err>,
+{
+    bind_async::<In, Out, Err, T>(wrap(builder.finish()))
+}
+
+#[doc(hidden)]
+#[inline(always)]
+#[allow(clippy::inline_always)]
+pub fn make_sync_from_marker<In, Out, Err, Ops, State, T>(
+    _m: PhantomData<fn() -> (In, Err)>,
+    builder: FusedBuilder<In, Out, Err, Ops, State>,
+    wrap: fn(Fused<Ops::Out, State::Out>) -> T,
+) -> T
+where
+    Ops: RevInto<()>,
+    State: RevInto<()>,
+    T: SyncTransducer<In, Out = Out, Err = Err>,
+{
+    bind_sync::<In, Out, Err, T>(wrap(builder.finish()))
+}
+
+#[doc(hidden)]
+#[inline(always)]
+#[allow(clippy::inline_always)]
+pub fn make_async_from_marker<In, Out, Err, Ops, State, T>(
+    _m: PhantomData<fn() -> (In, Err)>,
     builder: FusedBuilder<In, Out, Err, Ops, State>,
     wrap: fn(Fused<Ops::Out, State::Out>) -> T,
 ) -> T

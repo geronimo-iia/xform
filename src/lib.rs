@@ -20,18 +20,25 @@ use tracing as _;
 #[cfg(feature = "tokio")]
 use {tokio as _, tokio_util as _};
 
+pub mod compose;
 mod macros;
 pub mod traits;
 
+pub use compose::Then;
 pub use traits::{AsyncTransducer, StepFlow, SyncTransducer};
 
 /// Internal macro runtime and type-inference witnesses. Not part of the public semver surface.
 #[doc(hidden)]
 pub mod __private {
+    pub use crate::compose::{Piped, Then};
     pub use crate::traits::{
-        Fused, FusedBuilder, RevInto, bind_async, bind_sync, check_and_then_async, check_filter,
-        check_filter_map, check_filter_map_async, check_flat_map, check_inspect, check_map,
-        check_map_async, check_try_filter, check_try_filter_map_async, check_try_map, make_async,
-        make_sync, none_iter_for,
+        AsyncSink, FnSink, Fused, FusedBuilder, RevInto, bind_async, bind_piped_async,
+        bind_piped_sync, bind_sync, chain_next_async, chain_next_sync, chain_sub_async,
+        chain_sub_sync, check_and_then_async, check_filter, check_filter_map,
+        check_filter_map_async, check_flat_map, check_inspect, check_map, check_map_async,
+        check_reduce, check_scan, check_skip_while, check_take_while, check_try_filter,
+        check_try_filter_map_async, check_try_map, make_async, make_async_from_marker, make_sync,
+        make_sync_from_marker, none_iter_for,
     };
+    pub use alloc::vec::Vec;
 }
