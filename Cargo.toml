@@ -1,53 +1,36 @@
-[workspace]
-members = [".", "xform-derive"]
-
 [package]
 name = "xform"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT OR Apache-2.0"
-description = "Composable transformation primitives: transducers, monadic composition, observable and behavior-tree unification"
+description = "Compile-time loop-fused monadic transducers for push and pull pipelines in pure safe Rust"
 repository = "https://github.com/geronimo-iia/xform"
 documentation = "https://docs.rs/xform"
-keywords = ["transducer", "functional", "composition", "reactive", "behavior-tree"]
-categories = ["algorithms", "data-structures", "no-std"]
+keywords = ["transducer", "monad", "stream", "pipeline", "no-std"]
+categories = ["algorithms", "asynchronous", "concurrency", "data-structures", "no-std"]
 
 [features]
 default = ["std"]
 alloc = []
-std = ["alloc", "serde?/std", "serde_json?/std", "schemars?/std", "tracing?/std"]
-channel = ["std"]
-async = ["std", "dep:tokio", "dep:futures-core"]
-async-nodes = ["alloc", "dep:async-trait", "dep:futures-util"]
-describe = ["alloc"]
-serde = ["describe", "dep:serde"]
-schema = ["serde", "dep:serde_json", "dep:schemars", "xform-derive?/schema"]
-derive = ["describe", "dep:xform-derive"]
-tracing = ["dep:tracing"]
+std = ["alloc", "futures-core?/std", "serde?/std", "tracing?/std"]
+futures = ["alloc", "dep:futures-core"]
+tokio = ["std", "futures", "dep:tokio", "dep:tokio-util"]
+serde = ["alloc", "dep:serde"]
+tracing = ["alloc", "dep:tracing"]
 
 [dependencies]
-tokio = { version = "1", features = ["sync", "rt", "macros", "time"], optional = true }
-async-trait = { version = "0.1", optional = true }
 futures-core = { version = "0.3", default-features = false, optional = true }
-futures-util = { version = "0.3", default-features = false, features = ["alloc"], optional = true }
+tokio = { version = "1", features = ["sync", "macros", "time"], optional = true }
+tokio-util = { version = "0.7", default-features = false, features = ["rt"], optional = true }
 serde = { version = "1", default-features = false, features = ["derive", "alloc"], optional = true }
-serde_json = { version = "1", default-features = false, features = ["alloc"], optional = true }
-schemars = { version = "1", default-features = false, features = ["derive"], optional = true }
-xform-derive = { path = "xform-derive", version = "0.1.0", optional = true }
 tracing = { version = "0.1", default-features = false, optional = true }
 
 [dev-dependencies]
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
+tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "time"] }
 
-[[example]]
-name = "06_async_nodes"
-required-features = ["async-nodes", "async"]
+[lints.rust]
+unsafe_code = "forbid"
 
-[[example]]
-name = "07_introspection"
-required-features = ["describe", "schema"]
-
-[[example]]
-name = "08_reactive_bt_agent"
-required-features = ["async-nodes", "async"]
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
