@@ -15,7 +15,7 @@ error[E0631]: type mismatch in closure arguments
   = note: expected closure signature `fn(u32) -> _`
              found closure signature `fn(String) -> _`
 note: required by a bound in `xform::traits::FusedBuilder::<In, Cur, Err, Ops, State>::map`
- --> src/traits.rs
+ --> src/traits/builder.rs
   |
   | impl<In, Cur, Err, Ops, State> FusedBuilder<In, Cur, Err, Ops, State> {
 ...
@@ -47,7 +47,7 @@ note: required for `__Xform<u32, !, ({closure@$DIR/tests/compile_fail/stage_type
 7 | |     });
   | |______^ unsatisfied trait bound introduced here
 note: required by a bound in `xform::traits::make_sync`
- --> src/traits.rs
+ --> src/traits/bind.rs
   |
   | pub fn make_sync<In, Out, Err, Ops, State, T>(
 ...
@@ -81,7 +81,7 @@ note: required for `__Xform<u32, !, ({closure@$DIR/tests/compile_fail/stage_type
 7 | |     });
   | |______^ unsatisfied trait bound introduced here
 note: required by a bound in `xform::traits::make_sync`
- --> src/traits.rs
+ --> src/traits/bind.rs
   |
   | pub fn make_sync<In, Out, Err, Ops, State, T>(
 ...
