@@ -419,7 +419,13 @@ macro_rules! __xform_internal {
     ) => {
         $crate::__xform_internal!(
             @split_pipes sync_and_async
-            (prev ($in_ty) ($err_ty) ($crate::__private::bind_piped_sync::<$in_ty, $err_ty, _>($sub)))
+            (prev ($in_ty) ($err_ty) (
+                $crate::__private::bind_piped_sync::<$in_ty, $err_ty, _>(
+                    $sub,
+                    $s,
+                    $crate::__xform_internal!(@opt_label ($($l)?)),
+                )
+            ))
             []
             [$($rest)*]
         )
@@ -432,7 +438,13 @@ macro_rules! __xform_internal {
     ) => {
         $crate::__xform_internal!(
             @split_pipes async_only
-            (prev ($in_ty) ($err_ty) ($crate::__private::bind_piped_async::<$in_ty, $err_ty, _>($sub)))
+            (prev ($in_ty) ($err_ty) (
+                $crate::__private::bind_piped_async::<$in_ty, $err_ty, _>(
+                    $sub,
+                    $s,
+                    $crate::__xform_internal!(@opt_label ($($l)?)),
+                )
+            ))
             []
             [$($rest)*]
         )
@@ -443,7 +455,13 @@ macro_rules! __xform_internal {
     ) => {
         $crate::__xform_internal!(
             @split_pipes async_only
-            (prev ($in_ty) ($err_ty) ($crate::__private::bind_piped_async::<$in_ty, $err_ty, _>($sub)))
+            (prev ($in_ty) ($err_ty) (
+                $crate::__private::bind_piped_async::<$in_ty, $err_ty, _>(
+                    $sub,
+                    $s,
+                    $crate::__xform_internal!(@opt_label ($($l)?)),
+                )
+            ))
             []
             [$($rest)*]
         )
@@ -460,6 +478,8 @@ macro_rules! __xform_internal {
                 $crate::__private::chain_sub_sync::<$in_ty, $err_ty, _, _>(
                     $crate::__xform_internal!(@pool_entry sync_and_async (type_in ($in_ty) ($err_ty)) [$($seg)+]),
                     $sub,
+                    $s,
+                    $crate::__xform_internal!(@opt_label ($($l)?)),
                 )
             ))
             []
@@ -478,6 +498,8 @@ macro_rules! __xform_internal {
                 $crate::__private::chain_sub_async::<$in_ty, $err_ty, _, _>(
                     $crate::__xform_internal!(@pool_entry async_only (type_in ($in_ty) ($err_ty)) [$($seg)+]),
                     $sub,
+                    $s,
+                    $crate::__xform_internal!(@opt_label ($($l)?)),
                 )
             ))
             []
@@ -494,6 +516,8 @@ macro_rules! __xform_internal {
                 $crate::__private::chain_sub_async::<$in_ty, $err_ty, _, _>(
                     $crate::__xform_internal!(@pool_entry async_only (type_in ($in_ty) ($err_ty)) [$($seg)+]),
                     $sub,
+                    $s,
+                    $crate::__xform_internal!(@opt_label ($($l)?)),
                 )
             ))
             []
@@ -509,7 +533,12 @@ macro_rules! __xform_internal {
         $crate::__xform_internal!(
             @split_pipes sync_and_async
             (prev ($in_ty) ($err_ty) (
-                $crate::__private::chain_sub_sync::<$in_ty, $err_ty, _, _>($prev_expr, $sub)
+                $crate::__private::chain_sub_sync::<$in_ty, $err_ty, _, _>(
+                    $prev_expr,
+                    $sub,
+                    $s,
+                    $crate::__xform_internal!(@opt_label ($($l)?)),
+                )
             ))
             []
             [$($rest)*]
@@ -524,7 +553,12 @@ macro_rules! __xform_internal {
         $crate::__xform_internal!(
             @split_pipes async_only
             (prev ($in_ty) ($err_ty) (
-                $crate::__private::chain_sub_async::<$in_ty, $err_ty, _, _>($prev_expr, $sub)
+                $crate::__private::chain_sub_async::<$in_ty, $err_ty, _, _>(
+                    $prev_expr,
+                    $sub,
+                    $s,
+                    $crate::__xform_internal!(@opt_label ($($l)?)),
+                )
             ))
             []
             [$($rest)*]
@@ -537,7 +571,12 @@ macro_rules! __xform_internal {
         $crate::__xform_internal!(
             @split_pipes async_only
             (prev ($in_ty) ($err_ty) (
-                $crate::__private::chain_sub_async::<$in_ty, $err_ty, _, _>($prev_expr, $sub)
+                $crate::__private::chain_sub_async::<$in_ty, $err_ty, _, _>(
+                    $prev_expr,
+                    $sub,
+                    $s,
+                    $crate::__xform_internal!(@opt_label ($($l)?)),
+                )
             ))
             []
             [$($rest)*]
@@ -560,6 +599,8 @@ macro_rules! __xform_internal {
                         ),
                     ),
                     $sub,
+                    $s,
+                    $crate::__xform_internal!(@opt_label ($($l)?)),
                 )
             ))
             []
@@ -583,6 +624,8 @@ macro_rules! __xform_internal {
                         ),
                     ),
                     $sub,
+                    $s,
+                    $crate::__xform_internal!(@opt_label ($($l)?)),
                 )
             ))
             []
@@ -604,6 +647,8 @@ macro_rules! __xform_internal {
                         ),
                     ),
                     $sub,
+                    $s,
+                    $crate::__xform_internal!(@opt_label ($($l)?)),
                 )
             ))
             []
@@ -659,8 +704,16 @@ macro_rules! __xform_internal {
         #[must_use]
         $vis fn $name($($arg: $arg_ty),*) -> impl $crate::SyncTransducer<$in_ty, Out = $out_ty, Err = $err_ty>
             + $crate::AsyncTransducer<$in_ty, Out = $out_ty, Err = $err_ty>
+            + $crate::Describe
         {
-            $crate::xform!($in_ty, $err_ty { $($body)* })
+            #[derive(::core::fmt::Debug, ::core::clone::Clone, ::core::marker::Copy)]
+            struct __Named<__T>(__T);
+
+            $crate::__xform_internal! { @impl_wrapper_sync __Named, ($in_ty), ($out_ty), ($err_ty) }
+            $crate::__xform_internal! { @impl_wrapper_async __Named, ($in_ty), ($out_ty), ($err_ty) }
+            $crate::__xform_internal! { @impl_wrapper_describe __Named, $name }
+
+            __Named($crate::xform!($in_ty, $err_ty { $($body)* }))
         }
     };
 
@@ -670,8 +723,16 @@ macro_rules! __xform_internal {
     ) => {
         $(#[$meta])*
         #[must_use]
-        $vis fn $name($($arg: $arg_ty),*) -> impl $crate::AsyncTransducer<$in_ty, Out = $out_ty, Err = $err_ty> {
-            $crate::__xform_internal!(@entry_async ($in_ty), ($err_ty), $($body)*)
+        $vis fn $name($($arg: $arg_ty),*) -> impl $crate::AsyncTransducer<$in_ty, Out = $out_ty, Err = $err_ty>
+            + $crate::Describe
+        {
+            #[derive(::core::fmt::Debug, ::core::clone::Clone, ::core::marker::Copy)]
+            struct __Named<__T>(__T);
+
+            $crate::__xform_internal! { @impl_wrapper_async __Named, ($in_ty), ($out_ty), ($err_ty) }
+            $crate::__xform_internal! { @impl_wrapper_describe __Named, $name }
+
+            __Named($crate::__xform_internal!(@entry_async ($in_ty), ($err_ty), $($body)*))
         }
     };
 
@@ -688,7 +749,8 @@ macro_rules! __xform_internal {
             #[must_use]
             $vis fn new($($arg: $arg_ty),*) -> $name<
                 impl $crate::SyncTransducer<$in_ty, Out = $out_ty, Err = $err_ty>
-                    + $crate::AsyncTransducer<$in_ty, Out = $out_ty, Err = $err_ty>,
+                    + $crate::AsyncTransducer<$in_ty, Out = $out_ty, Err = $err_ty>
+                    + $crate::Describe,
             > {
                 $name($crate::xform!($in_ty, $err_ty { $($body)* }))
             }
@@ -696,6 +758,7 @@ macro_rules! __xform_internal {
 
         $crate::__xform_internal! { @impl_wrapper_sync $name, ($in_ty), ($out_ty), ($err_ty) }
         $crate::__xform_internal! { @impl_wrapper_async $name, ($in_ty), ($out_ty), ($err_ty) }
+        $crate::__xform_internal! { @impl_wrapper_describe $name, $name }
     };
 
     (@define_struct_emit async_only
@@ -710,13 +773,31 @@ macro_rules! __xform_internal {
             /// Constructs a new fused async transducer instance.
             #[must_use]
             $vis fn new($($arg: $arg_ty),*) -> $name<
-                impl $crate::AsyncTransducer<$in_ty, Out = $out_ty, Err = $err_ty>,
+                impl $crate::AsyncTransducer<$in_ty, Out = $out_ty, Err = $err_ty>
+                    + $crate::Describe,
             > {
                 $name($crate::__xform_internal!(@entry_async ($in_ty), ($err_ty), $($body)*))
             }
         }
 
         $crate::__xform_internal! { @impl_wrapper_async $name, ($in_ty), ($out_ty), ($err_ty) }
+        $crate::__xform_internal! { @impl_wrapper_describe $name, $name }
+    };
+
+    (@impl_wrapper_describe $wrapper:ident, $name:ident) => {
+        impl<__T> $crate::Describe for $wrapper<__T>
+        where
+            __T: $crate::Describe,
+        {
+            #[inline]
+            fn describe(&self) -> $crate::PipelineDescriptor {
+                let mut __desc = $crate::Describe::describe(&self.0);
+                __desc.name = ::core::option::Option::Some(
+                    $crate::__private::Cow::Borrowed(::core::stringify!($name)),
+                );
+                __desc
+            }
+        }
     };
 
     (@impl_wrapper_sync $name:ident, ($in_ty:ty), ($out_ty:ty), ($err_ty:ty)) => {
@@ -1455,6 +1536,10 @@ macro_rules! __xform_internal {
             @emit_async_impl ($out_ty) [$($params)*] [$($abounds)*]
             [$($ops_acc),*] [$($st_acc),*] [$($stages)*]
         );
+        $crate::__xform_internal!(
+            @emit_describe_impl (false) ($out_ty) [$($params)*] [$($sbounds)*]
+            [$($ops_acc),*] [$($st_acc),*] [$($stages)*]
+        );
 
         $crate::__xform_internal!(@construct_sync $in_spec [$($stages)*])
     }};
@@ -1481,6 +1566,10 @@ macro_rules! __xform_internal {
 
         $crate::__xform_internal!(
             @emit_async_impl ($out_ty) [$($params)*] [$($abounds)*]
+            [$($ops_acc),*] [$($st_acc),*] [$($stages)*]
+        );
+        $crate::__xform_internal!(
+            @emit_describe_impl (true) ($out_ty) [$($params)*] [$($abounds)*]
             [$($ops_acc),*] [$($st_acc),*] [$($stages)*]
         );
 
@@ -1766,6 +1855,7 @@ macro_rules! __xform_internal {
         @emit_sync $self:ident, $val:ident, $lbl:lifetime, $flow:ident, $sink:ident,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal map($f:expr)] $($rest:tt)*
     ) => {
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         let $val = ($crate::__xform_internal!(@slot $self.0.ops, [$($od)*]))($val);
         $crate::__xform_internal!(@emit_sync $self, $val, $lbl, $flow, $sink, [$($od)* o], [$($sd)*], $($rest)*);
     };
@@ -1773,6 +1863,7 @@ macro_rules! __xform_internal {
         @emit_sync $self:ident, $val:ident, $lbl:lifetime, $flow:ident, $sink:ident,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal filter($f:expr)] $($rest:tt)*
     ) => {
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         if !($crate::__xform_internal!(@slot $self.0.ops, [$($od)*]))(&$val) {
             break $lbl;
         }
@@ -1782,6 +1873,7 @@ macro_rules! __xform_internal {
         @emit_sync $self:ident, $val:ident, $lbl:lifetime, $flow:ident, $sink:ident,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal filter_map($f:expr)] $($rest:tt)*
     ) => {
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         let ::core::option::Option::Some($val) =
             ($crate::__xform_internal!(@slot $self.0.ops, [$($od)*]))($val)
         else {
@@ -1793,6 +1885,7 @@ macro_rules! __xform_internal {
         @emit_sync $self:ident, $val:ident, $lbl:lifetime, $flow:ident, $sink:ident,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal inspect($f:expr)] $($rest:tt)*
     ) => {
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         ($crate::__xform_internal!(@slot $self.0.ops, [$($od)*]))(&$val);
         $crate::__xform_internal!(@emit_sync $self, $val, $lbl, $flow, $sink, [$($od)* o], [$($sd)*], $($rest)*);
     };
@@ -1800,14 +1893,29 @@ macro_rules! __xform_internal {
         @emit_sync $self:ident, $val:ident, $lbl:lifetime, $flow:ident, $sink:ident,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal try_map($f:expr)] $($rest:tt)*
     ) => {
-        let $val = ($crate::__xform_internal!(@slot $self.0.ops, [$($od)*]))($val)?;
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
+        let $val = match ($crate::__xform_internal!(@slot $self.0.ops, [$($od)*]))($val) {
+            ::core::result::Result::Ok(__ok) => __ok,
+            ::core::result::Result::Err(__err) => {
+                $crate::__xform_internal!(@trace_error ($($l)?) $s);
+                return ::core::result::Result::Err(__err);
+            }
+        };
         $crate::__xform_internal!(@emit_sync $self, $val, $lbl, $flow, $sink, [$($od)* o], [$($sd)*], $($rest)*);
     };
     (
         @emit_sync $self:ident, $val:ident, $lbl:lifetime, $flow:ident, $sink:ident,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal try_filter($f:expr)] $($rest:tt)*
     ) => {
-        if !($crate::__xform_internal!(@slot $self.0.ops, [$($od)*]))(&$val)? {
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
+        let __keep = match ($crate::__xform_internal!(@slot $self.0.ops, [$($od)*]))(&$val) {
+            ::core::result::Result::Ok(__ok) => __ok,
+            ::core::result::Result::Err(__err) => {
+                $crate::__xform_internal!(@trace_error ($($l)?) $s);
+                return ::core::result::Result::Err(__err);
+            }
+        };
+        if !__keep {
             break $lbl;
         }
         $crate::__xform_internal!(@emit_sync $self, $val, $lbl, $flow, $sink, [$($od)* o], [$($sd)*], $($rest)*);
@@ -1816,6 +1924,7 @@ macro_rules! __xform_internal {
         @emit_sync $self:ident, $val:ident, $lbl:lifetime, $flow:ident, $sink:ident,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal flat_map($f:expr)] $($rest:tt)*
     ) => {
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         let __iter = ::core::iter::IntoIterator::into_iter(
             ($crate::__xform_internal!(@slot $self.0.ops, [$($od)*]))($val),
         );
@@ -1835,6 +1944,7 @@ macro_rules! __xform_internal {
         @emit_sync $self:ident, $val:ident, $lbl:lifetime, $flow:ident, $sink:ident,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal flatten()] $($rest:tt)*
     ) => {
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         let __iter = ::core::iter::IntoIterator::into_iter($val);
         for __sub in __iter {
             '__sub_item: {
@@ -1852,6 +1962,7 @@ macro_rules! __xform_internal {
         @emit_sync $self:ident, $val:ident, $lbl:lifetime, $flow:ident, $sink:ident,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal take($n:expr)] $($rest:tt)*
     ) => {
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         let __rem = &mut ($crate::__xform_internal!(@slot $self.0.state, [$($sd)*]));
         if *__rem == 0 {
             $flow = $crate::StepFlow::SourceDone;
@@ -1875,6 +1986,7 @@ macro_rules! __xform_internal {
         @emit_sync $self:ident, $val:ident, $lbl:lifetime, $flow:ident, $sink:ident,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal skip($n:expr)] $($rest:tt)*
     ) => {
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         let __rem = &mut ($crate::__xform_internal!(@slot $self.0.state, [$($sd)*]));
         if *__rem > 0 {
             *__rem -= 1;
@@ -1886,6 +1998,7 @@ macro_rules! __xform_internal {
         @emit_sync $self:ident, $val:ident, $lbl:lifetime, $flow:ident, $sink:ident,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal take_while($f:expr)] $($rest:tt)*
     ) => {
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         if !($crate::__xform_internal!(@slot $self.0.state, [$($sd)*])) {
             $flow = $crate::StepFlow::SourceDone;
             break $lbl;
@@ -1901,6 +2014,7 @@ macro_rules! __xform_internal {
         @emit_sync $self:ident, $val:ident, $lbl:lifetime, $flow:ident, $sink:ident,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal skip_while($f:expr)] $($rest:tt)*
     ) => {
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         if $crate::__xform_internal!(@slot $self.0.state, [$($sd)*]) {
             if ($crate::__xform_internal!(@slot $self.0.ops, [$($od)*]))(&$val) {
                 break $lbl;
@@ -1913,6 +2027,7 @@ macro_rules! __xform_internal {
         @emit_sync $self:ident, $val:ident, $lbl:lifetime, $flow:ident, $sink:ident,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal enumerate()] $($rest:tt)*
     ) => {
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         let __counter = &mut ($crate::__xform_internal!(@slot $self.0.state, [$($sd)*]));
         let __idx = *__counter;
         *__counter += 1;
@@ -1923,6 +2038,7 @@ macro_rules! __xform_internal {
         @emit_sync $self:ident, $val:ident, $lbl:lifetime, $flow:ident, $sink:ident,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal dedup()] $($rest:tt)*
     ) => {
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         {
             let __last = &mut ($crate::__xform_internal!(@slot $self.0.state, [$($sd)*]));
             if let ::core::option::Option::Some(__prev) = __last.as_ref() {
@@ -1938,6 +2054,7 @@ macro_rules! __xform_internal {
         @emit_sync $self:ident, $val:ident, $lbl:lifetime, $flow:ident, $sink:ident,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal scan($init:expr, $f:expr)] $($rest:tt)*
     ) => {
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         let $val = ($crate::__xform_internal!(@slot $self.0.ops, [$($od)*]))(
             &mut ($crate::__xform_internal!(@slot $self.0.state, [$($sd)*])),
             $val,
@@ -1948,6 +2065,7 @@ macro_rules! __xform_internal {
         @emit_sync $self:ident, $val:ident, $lbl:lifetime, $flow:ident, $sink:ident,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal reduce($init:expr, $f:expr)] $($rest:tt)*
     ) => {
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         if let ::core::option::Option::Some(__acc) =
             ($crate::__xform_internal!(@slot $self.0.state, [$($sd)*])).as_mut()
         {
@@ -1959,6 +2077,7 @@ macro_rules! __xform_internal {
         @emit_sync $self:ident, $val:ident, $lbl:lifetime, $flow:ident, $sink:ident,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal chunk($n:expr)] $($rest:tt)*
     ) => {
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         let __n: usize = $crate::__xform_internal!(@slot $self.0.ops, [$($od)*]);
         let __emit_chunk = match ($crate::__xform_internal!(@slot $self.0.state, [$($sd)*])).as_mut() {
             ::core::option::Option::Some(__buf) => {
@@ -1983,6 +2102,7 @@ macro_rules! __xform_internal {
         @emit_sync $self:ident, $val:ident, $lbl:lifetime, $flow:ident, $sink:ident,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal batch($n:expr)] $($rest:tt)*
     ) => {
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         let __n: usize = $crate::__xform_internal!(@slot $self.0.ops, [$($od)*]);
         let __emit_batch = {
             let __buf = &mut ($crate::__xform_internal!(@slot $self.0.state, [$($sd)*]));
@@ -2322,6 +2442,7 @@ macro_rules! __xform_internal {
         @step_iter $self:ident, $val:ident, $done:ident, $cut:ident,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal map($f:expr)] $($rest:tt)*
     ) => {{
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         let $val = ($crate::__xform_internal!(@slot $self.0.ops, [$($od)*]))($val);
         $crate::__xform_internal!(@step_iter $self, $val, $done, $cut, [$($od)* o], [$($sd)*], $($rest)*)
     }};
@@ -2329,6 +2450,7 @@ macro_rules! __xform_internal {
         @step_iter $self:ident, $val:ident, $done:ident, $cut:ident,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal filter($f:expr)] $($rest:tt)*
     ) => {{
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         if ($crate::__xform_internal!(@slot $self.0.ops, [$($od)*]))(&$val) {
             $crate::__xform_internal!(@step_iter $self, $val, $done, $cut, [$($od)* o], [$($sd)*], $($rest)*)
         } else {
@@ -2339,6 +2461,7 @@ macro_rules! __xform_internal {
         @step_iter $self:ident, $val:ident, $done:ident, $cut:ident,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal filter_map($f:expr)] $($rest:tt)*
     ) => {{
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         if let ::core::option::Option::Some($val) =
             ($crate::__xform_internal!(@slot $self.0.ops, [$($od)*]))($val)
         {
@@ -2351,6 +2474,7 @@ macro_rules! __xform_internal {
         @step_iter $self:ident, $val:ident, $done:ident, $cut:ident,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal inspect($f:expr)] $($rest:tt)*
     ) => {{
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         ($crate::__xform_internal!(@slot $self.0.ops, [$($od)*]))(&$val);
         $crate::__xform_internal!(@step_iter $self, $val, $done, $cut, [$($od)* o], [$($sd)*], $($rest)*)
     }};
@@ -2358,11 +2482,13 @@ macro_rules! __xform_internal {
         @step_iter $self:ident, $val:ident, $done:ident, $cut:ident,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal try_map($f:expr)] $($rest:tt)*
     ) => {{
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         match ($crate::__xform_internal!(@slot $self.0.ops, [$($od)*]))($val) {
             ::core::result::Result::Ok($val) => {
                 $crate::__xform_internal!(@step_iter $self, $val, $done, $cut, [$($od)* o], [$($sd)*], $($rest)*)
             }
             ::core::result::Result::Err(__err) => {
+                $crate::__xform_internal!(@trace_error ($($l)?) $s);
                 $done = true;
                 ::core::option::Option::Some(::core::result::Result::Err(__err))
             }
@@ -2372,12 +2498,14 @@ macro_rules! __xform_internal {
         @step_iter $self:ident, $val:ident, $done:ident, $cut:ident,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal try_filter($f:expr)] $($rest:tt)*
     ) => {{
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         match ($crate::__xform_internal!(@slot $self.0.ops, [$($od)*]))(&$val) {
             ::core::result::Result::Ok(true) => {
                 $crate::__xform_internal!(@step_iter $self, $val, $done, $cut, [$($od)* o], [$($sd)*], $($rest)*)
             }
             ::core::result::Result::Ok(false) => ::core::option::Option::None,
             ::core::result::Result::Err(__err) => {
+                $crate::__xform_internal!(@trace_error ($($l)?) $s);
                 $done = true;
                 ::core::option::Option::Some(::core::result::Result::Err(__err))
             }
@@ -2387,6 +2515,7 @@ macro_rules! __xform_internal {
         @step_iter $self:ident, $val:ident, $done:ident, $cut:ident,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal flat_map($f:expr)] $($rest:tt)*
     ) => {{
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         let __sub_iter = ::core::iter::IntoIterator::into_iter(
             ($crate::__xform_internal!(@slot $self.0.ops, [$($od)*]))($val),
         );
@@ -2400,6 +2529,7 @@ macro_rules! __xform_internal {
         @step_iter $self:ident, $val:ident, $done:ident, $cut:ident,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal flatten()] $($rest:tt)*
     ) => {{
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         let __sub_iter = ::core::iter::IntoIterator::into_iter($val);
         $crate::__xform_internal!(@slot $self.0.state, [$($sd)*]) =
             ::core::option::Option::Some(__sub_iter);
@@ -2411,6 +2541,7 @@ macro_rules! __xform_internal {
         @step_iter $self:ident, $val:ident, $done:ident, $cut:ident,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal take($n:expr)] $($rest:tt)*
     ) => {{
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         let __rem = &mut ($crate::__xform_internal!(@slot $self.0.state, [$($sd)*]));
         if *__rem == 0 {
             $cut = true;
@@ -2431,6 +2562,7 @@ macro_rules! __xform_internal {
         @step_iter $self:ident, $val:ident, $done:ident, $cut:ident,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal skip($n:expr)] $($rest:tt)*
     ) => {{
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         let __rem = &mut ($crate::__xform_internal!(@slot $self.0.state, [$($sd)*]));
         if *__rem > 0 {
             *__rem -= 1;
@@ -2443,6 +2575,7 @@ macro_rules! __xform_internal {
         @step_iter $self:ident, $val:ident, $done:ident, $cut:ident,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal take_while($f:expr)] $($rest:tt)*
     ) => {{
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         if !($crate::__xform_internal!(@slot $self.0.state, [$($sd)*])) {
             $cut = true;
             ::core::option::Option::None
@@ -2458,6 +2591,7 @@ macro_rules! __xform_internal {
         @step_iter $self:ident, $val:ident, $done:ident, $cut:ident,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal skip_while($f:expr)] $($rest:tt)*
     ) => {{
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         let __skip = if $crate::__xform_internal!(@slot $self.0.state, [$($sd)*]) {
             if ($crate::__xform_internal!(@slot $self.0.ops, [$($od)*]))(&$val) {
                 true
@@ -2478,6 +2612,7 @@ macro_rules! __xform_internal {
         @step_iter $self:ident, $val:ident, $done:ident, $cut:ident,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal enumerate()] $($rest:tt)*
     ) => {{
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         let __counter = &mut ($crate::__xform_internal!(@slot $self.0.state, [$($sd)*]));
         let __idx = *__counter;
         *__counter += 1;
@@ -2488,6 +2623,7 @@ macro_rules! __xform_internal {
         @step_iter $self:ident, $val:ident, $done:ident, $cut:ident,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal dedup()] $($rest:tt)*
     ) => {{
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         let __is_dup = {
             let __last = &mut ($crate::__xform_internal!(@slot $self.0.state, [$($sd)*]));
             let __dup = match __last.as_ref() {
@@ -2509,6 +2645,7 @@ macro_rules! __xform_internal {
         @step_iter $self:ident, $val:ident, $done:ident, $cut:ident,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal scan($init:expr, $f:expr)] $($rest:tt)*
     ) => {{
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         let $val = ($crate::__xform_internal!(@slot $self.0.ops, [$($od)*]))(
             &mut ($crate::__xform_internal!(@slot $self.0.state, [$($sd)*])),
             $val,
@@ -2519,6 +2656,7 @@ macro_rules! __xform_internal {
         @step_iter $self:ident, $val:ident, $done:ident, $cut:ident,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal reduce($init:expr, $f:expr)] $($rest:tt)*
     ) => {{
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         if let ::core::option::Option::Some(__acc) =
             ($crate::__xform_internal!(@slot $self.0.state, [$($sd)*])).as_mut()
         {
@@ -2530,6 +2668,7 @@ macro_rules! __xform_internal {
         @step_iter $self:ident, $val:ident, $done:ident, $cut:ident,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal chunk($n:expr)] $($rest:tt)*
     ) => {{
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         let __n: usize = $crate::__xform_internal!(@slot $self.0.ops, [$($od)*]);
         let __emit_chunk = match ($crate::__xform_internal!(@slot $self.0.state, [$($sd)*])).as_mut() {
             ::core::option::Option::Some(__buf) => {
@@ -2555,6 +2694,7 @@ macro_rules! __xform_internal {
         @step_iter $self:ident, $val:ident, $done:ident, $cut:ident,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal batch($n:expr)] $($rest:tt)*
     ) => {{
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         let __n: usize = $crate::__xform_internal!(@slot $self.0.ops, [$($od)*]);
         let __emit_batch = {
             let __buf = &mut ($crate::__xform_internal!(@slot $self.0.state, [$($sd)*]));
@@ -2906,6 +3046,7 @@ macro_rules! __xform_internal {
         @emit_async $self:ident, $val:ident, $lbl:lifetime, $flow:ident, $sink:tt,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal map($f:expr)] $($rest:tt)*
     ) => {
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         let $val = ($crate::__xform_internal!(@slot $self.0.ops, [$($od)*]))($val);
         $crate::__xform_internal!(@emit_async $self, $val, $lbl, $flow, $sink, [$($od)* o], [$($sd)*], $($rest)*);
     };
@@ -2913,6 +3054,7 @@ macro_rules! __xform_internal {
         @emit_async $self:ident, $val:ident, $lbl:lifetime, $flow:ident, $sink:tt,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal filter($f:expr)] $($rest:tt)*
     ) => {
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         let __keep = ($crate::__xform_internal!(@slot $self.0.ops, [$($od)*]))(&$val);
         if !__keep {
             break $lbl;
@@ -2923,6 +3065,7 @@ macro_rules! __xform_internal {
         @emit_async $self:ident, $val:ident, $lbl:lifetime, $flow:ident, $sink:tt,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal filter_map($f:expr)] $($rest:tt)*
     ) => {
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         let __opt = ($crate::__xform_internal!(@slot $self.0.ops, [$($od)*]))($val);
         let ::core::option::Option::Some($val) = __opt else {
             break $lbl;
@@ -2933,6 +3076,7 @@ macro_rules! __xform_internal {
         @emit_async $self:ident, $val:ident, $lbl:lifetime, $flow:ident, $sink:tt,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal inspect($f:expr)] $($rest:tt)*
     ) => {
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         ($crate::__xform_internal!(@slot $self.0.ops, [$($od)*]))(&$val);
         $crate::__xform_internal!(@emit_async $self, $val, $lbl, $flow, $sink, [$($od)* o], [$($sd)*], $($rest)*);
     };
@@ -2940,14 +3084,28 @@ macro_rules! __xform_internal {
         @emit_async $self:ident, $val:ident, $lbl:lifetime, $flow:ident, $sink:tt,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal try_map($f:expr)] $($rest:tt)*
     ) => {
-        let $val = ($crate::__xform_internal!(@slot $self.0.ops, [$($od)*]))($val)?;
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
+        let $val = match ($crate::__xform_internal!(@slot $self.0.ops, [$($od)*]))($val) {
+            ::core::result::Result::Ok(__ok) => __ok,
+            ::core::result::Result::Err(__err) => {
+                $crate::__xform_internal!(@trace_error ($($l)?) $s);
+                return ::core::result::Result::Err(__err);
+            }
+        };
         $crate::__xform_internal!(@emit_async $self, $val, $lbl, $flow, $sink, [$($od)* o], [$($sd)*], $($rest)*);
     };
     (
         @emit_async $self:ident, $val:ident, $lbl:lifetime, $flow:ident, $sink:tt,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal try_filter($f:expr)] $($rest:tt)*
     ) => {
-        let __keep = ($crate::__xform_internal!(@slot $self.0.ops, [$($od)*]))(&$val)?;
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
+        let __keep = match ($crate::__xform_internal!(@slot $self.0.ops, [$($od)*]))(&$val) {
+            ::core::result::Result::Ok(__ok) => __ok,
+            ::core::result::Result::Err(__err) => {
+                $crate::__xform_internal!(@trace_error ($($l)?) $s);
+                return ::core::result::Result::Err(__err);
+            }
+        };
         if !__keep {
             break $lbl;
         }
@@ -2957,6 +3115,7 @@ macro_rules! __xform_internal {
         @emit_async $self:ident, $val:ident, $lbl:lifetime, $flow:ident, $sink:tt,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal flat_map($f:expr)] $($rest:tt)*
     ) => {
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         let __iter = ::core::iter::IntoIterator::into_iter(
             ($crate::__xform_internal!(@slot $self.0.ops, [$($od)*]))($val),
         );
@@ -2976,6 +3135,7 @@ macro_rules! __xform_internal {
         @emit_async $self:ident, $val:ident, $lbl:lifetime, $flow:ident, $sink:tt,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal flatten()] $($rest:tt)*
     ) => {
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         let __iter = ::core::iter::IntoIterator::into_iter($val);
         for __sub in __iter {
             '__sub_item: {
@@ -2993,6 +3153,7 @@ macro_rules! __xform_internal {
         @emit_async $self:ident, $val:ident, $lbl:lifetime, $flow:ident, $sink:tt,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal take($n:expr)] $($rest:tt)*
     ) => {
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         let __exhausted = {
             let __rem = &mut ($crate::__xform_internal!(@slot $self.0.state, [$($sd)*]));
             if *__rem == 0 {
@@ -3018,6 +3179,7 @@ macro_rules! __xform_internal {
         @emit_async $self:ident, $val:ident, $lbl:lifetime, $flow:ident, $sink:tt,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal skip($n:expr)] $($rest:tt)*
     ) => {
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         {
             let __rem = &mut ($crate::__xform_internal!(@slot $self.0.state, [$($sd)*]));
             if *__rem > 0 {
@@ -3031,6 +3193,7 @@ macro_rules! __xform_internal {
         @emit_async $self:ident, $val:ident, $lbl:lifetime, $flow:ident, $sink:tt,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal take_while($f:expr)] $($rest:tt)*
     ) => {
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         {
             if !($crate::__xform_internal!(@slot $self.0.state, [$($sd)*])) {
                 $flow = $crate::StepFlow::SourceDone;
@@ -3049,6 +3212,7 @@ macro_rules! __xform_internal {
         @emit_async $self:ident, $val:ident, $lbl:lifetime, $flow:ident, $sink:tt,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal skip_while($f:expr)] $($rest:tt)*
     ) => {
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         {
             if $crate::__xform_internal!(@slot $self.0.state, [$($sd)*]) {
                 let __skip = ($crate::__xform_internal!(@slot $self.0.ops, [$($od)*]))(&$val);
@@ -3064,6 +3228,7 @@ macro_rules! __xform_internal {
         @emit_async $self:ident, $val:ident, $lbl:lifetime, $flow:ident, $sink:tt,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal enumerate()] $($rest:tt)*
     ) => {
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         let $val = {
             let __counter = &mut ($crate::__xform_internal!(@slot $self.0.state, [$($sd)*]));
             let __idx = *__counter;
@@ -3076,6 +3241,7 @@ macro_rules! __xform_internal {
         @emit_async $self:ident, $val:ident, $lbl:lifetime, $flow:ident, $sink:tt,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal dedup()] $($rest:tt)*
     ) => {
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         {
             let __last = &mut ($crate::__xform_internal!(@slot $self.0.state, [$($sd)*]));
             if let ::core::option::Option::Some(__prev) = __last.as_ref() {
@@ -3091,6 +3257,7 @@ macro_rules! __xform_internal {
         @emit_async $self:ident, $val:ident, $lbl:lifetime, $flow:ident, $sink:tt,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal scan($init:expr, $f:expr)] $($rest:tt)*
     ) => {
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         let $val = ($crate::__xform_internal!(@slot $self.0.ops, [$($od)*]))(
             &mut ($crate::__xform_internal!(@slot $self.0.state, [$($sd)*])),
             $val,
@@ -3101,6 +3268,7 @@ macro_rules! __xform_internal {
         @emit_async $self:ident, $val:ident, $lbl:lifetime, $flow:ident, $sink:tt,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal reduce($init:expr, $f:expr)] $($rest:tt)*
     ) => {
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         if let ::core::option::Option::Some(__acc) =
             ($crate::__xform_internal!(@slot $self.0.state, [$($sd)*])).as_mut()
         {
@@ -3112,6 +3280,7 @@ macro_rules! __xform_internal {
         @emit_async $self:ident, $val:ident, $lbl:lifetime, $flow:ident, $sink:tt,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal chunk($n:expr)] $($rest:tt)*
     ) => {
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         let __emit_chunk = {
             let __n: usize = $crate::__xform_internal!(@slot $self.0.ops, [$($od)*]);
             match ($crate::__xform_internal!(@slot $self.0.state, [$($sd)*])).as_mut() {
@@ -3138,6 +3307,7 @@ macro_rules! __xform_internal {
         @emit_async $self:ident, $val:ident, $lbl:lifetime, $flow:ident, $sink:tt,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal batch($n:expr)] $($rest:tt)*
     ) => {
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         let __emit_batch = {
             let __n: usize = $crate::__xform_internal!(@slot $self.0.ops, [$($od)*]);
             let __buf = &mut ($crate::__xform_internal!(@slot $self.0.state, [$($sd)*]));
@@ -3160,6 +3330,7 @@ macro_rules! __xform_internal {
         @emit_async $self:ident, $val:ident, $lbl:lifetime, $flow:ident, $sink:tt,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal chunk_timeout($n:expr, $dur:expr)] $($rest:tt)*
     ) => {
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         let __emit_chunk = {
             let __n: usize = $crate::__xform_internal!(@slot $self.0.ops, [$($od)*]);
             let (__opt_buf, __dur, __deadline) =
@@ -3195,6 +3366,7 @@ macro_rules! __xform_internal {
         @emit_async $self:ident, $val:ident, $lbl:lifetime, $flow:ident, $sink:tt,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal map_async($f:expr)] $($rest:tt)*
     ) => {
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         let $val = {
             let __fut = ($crate::__xform_internal!(@slot $self.0.ops, [$($od)*]))($val);
             __fut
@@ -3205,16 +3377,24 @@ macro_rules! __xform_internal {
         @emit_async $self:ident, $val:ident, $lbl:lifetime, $flow:ident, $sink:tt,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal and_then_async($f:expr)] $($rest:tt)*
     ) => {
-        let $val = {
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
+        let $val = match {
             let __fut = ($crate::__xform_internal!(@slot $self.0.ops, [$($od)*]))($val);
             __fut
-        }.await?;
+        }.await {
+            ::core::result::Result::Ok(__ok) => __ok,
+            ::core::result::Result::Err(__err) => {
+                $crate::__xform_internal!(@trace_error ($($l)?) $s);
+                return ::core::result::Result::Err(__err);
+            }
+        };
         $crate::__xform_internal!(@emit_async $self, $val, $lbl, $flow, $sink, [$($od)* o], [$($sd)*], $($rest)*);
     };
     (
         @emit_async $self:ident, $val:ident, $lbl:lifetime, $flow:ident, $sink:tt,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal filter_map_async($f:expr)] $($rest:tt)*
     ) => {
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
         let __opt = {
             let __fut = ($crate::__xform_internal!(@slot $self.0.ops, [$($od)*]))($val);
             __fut
@@ -3228,10 +3408,17 @@ macro_rules! __xform_internal {
         @emit_async $self:ident, $val:ident, $lbl:lifetime, $flow:ident, $sink:tt,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal try_filter_map_async($f:expr)] $($rest:tt)*
     ) => {
-        let __opt = {
+        $crate::__xform_internal!(@trace_stage ($($l)?) $s);
+        let __opt = match {
             let __fut = ($crate::__xform_internal!(@slot $self.0.ops, [$($od)*]))($val);
             __fut
-        }.await?;
+        }.await {
+            ::core::result::Result::Ok(__ok) => __ok,
+            ::core::result::Result::Err(__err) => {
+                $crate::__xform_internal!(@trace_error ($($l)?) $s);
+                return ::core::result::Result::Err(__err);
+            }
+        };
         let ::core::option::Option::Some($val) = __opt else {
             break $lbl;
         };
@@ -3761,5 +3948,377 @@ macro_rules! __xform_internal {
         [($($l:literal)?) $s:literal try_filter_map_async($f:expr)] $($rest:tt)*
     ) => {
         $crate::__xform_internal!(@poll_timeout_async $self, $now, $sink, [$($od)* o], [$($sd)*], $($rest)*);
+    };
+
+    // =========================================================================
+    // PASS 5C: `Describe` IMPL & TRACING HOOK HELPERS
+    // =========================================================================
+    (@opt_label ()) => { ::core::option::Option::None };
+    (@opt_label ($l:literal)) => { ::core::option::Option::Some($l) };
+
+    (@opt_cow_label ()) => { ::core::option::Option::None };
+    (@opt_cow_label ($l:literal)) => {
+        ::core::option::Option::Some($crate::__private::Cow::Borrowed($l))
+    };
+
+    (@trace_stage () $op:literal) => {};
+    (@trace_stage ($l:literal) $op:literal) => {
+        $crate::__private::trace_stage_enter($l, $op);
+    };
+
+    (@trace_error () $op:literal) => {
+        $crate::__private::trace_stage_error(::core::option::Option::None, $op);
+    };
+    (@trace_error ($l:literal) $op:literal) => {
+        $crate::__private::trace_stage_error(::core::option::Option::Some($l), $op);
+    };
+
+    (
+        @emit_describe_impl ($is_async:expr) ($out_ty:ty) [$($params:ident)*] [$($bounds:tt)*]
+        [$($ops_acc:ty),*] [$($st_acc:ty),*] [$($stages:tt)*]
+    ) => {
+        #[allow(clippy::all, clippy::pedantic, unused_mut)]
+        impl<__In, __Err $(, $params)*> $crate::Describe
+            for __Xform<
+                __In,
+                __Err,
+                $crate::__xform_internal!(@nested_ty $($ops_acc),*),
+                $crate::__xform_internal!(@nested_ty $($st_acc),*),
+            >
+        where
+            $($bounds)*
+        {
+            fn describe(&self) -> $crate::PipelineDescriptor {
+                let mut __stages = $crate::__private::Vec::new();
+                $crate::__xform_internal!(
+                    @describe_stages self, __stages, [], [], $($stages)*
+                );
+                $crate::PipelineDescriptor {
+                    name: ::core::option::Option::None,
+                    input_type: $crate::__private::Cow::Borrowed(::core::any::type_name::<__In>()),
+                    output_type: $crate::__private::Cow::Borrowed(::core::any::type_name::<$out_ty>()),
+                    error_type: $crate::__private::Cow::Borrowed(::core::any::type_name::<__Err>()),
+                    is_async: $is_async,
+                    stages: __stages,
+                }
+            }
+        }
+    };
+
+    (@describe_stages $self:ident, $out:ident, [$($od:tt)*], [$($sd:tt)*],) => {};
+    (
+        @describe_stages $self:ident, $out:ident, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal map($f:expr)] $($rest:tt)*
+    ) => {
+        $out.push($crate::StageDescriptor {
+            operator: $crate::__private::Cow::Borrowed($s),
+            label: $crate::__xform_internal!(@opt_cow_label ($($l)?)),
+            kind: $crate::StageKind::Stateless,
+            detail: ::core::option::Option::None,
+            children: $crate::__private::Vec::new(),
+        });
+        $crate::__xform_internal!(@describe_stages $self, $out, [$($od)* o], [$($sd)*], $($rest)*);
+    };
+    (
+        @describe_stages $self:ident, $out:ident, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal filter($f:expr)] $($rest:tt)*
+    ) => {
+        $out.push($crate::StageDescriptor {
+            operator: $crate::__private::Cow::Borrowed($s),
+            label: $crate::__xform_internal!(@opt_cow_label ($($l)?)),
+            kind: $crate::StageKind::Stateless,
+            detail: ::core::option::Option::None,
+            children: $crate::__private::Vec::new(),
+        });
+        $crate::__xform_internal!(@describe_stages $self, $out, [$($od)* o], [$($sd)*], $($rest)*);
+    };
+    (
+        @describe_stages $self:ident, $out:ident, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal filter_map($f:expr)] $($rest:tt)*
+    ) => {
+        $out.push($crate::StageDescriptor {
+            operator: $crate::__private::Cow::Borrowed($s),
+            label: $crate::__xform_internal!(@opt_cow_label ($($l)?)),
+            kind: $crate::StageKind::Stateless,
+            detail: ::core::option::Option::None,
+            children: $crate::__private::Vec::new(),
+        });
+        $crate::__xform_internal!(@describe_stages $self, $out, [$($od)* o], [$($sd)*], $($rest)*);
+    };
+    (
+        @describe_stages $self:ident, $out:ident, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal inspect($f:expr)] $($rest:tt)*
+    ) => {
+        $out.push($crate::StageDescriptor {
+            operator: $crate::__private::Cow::Borrowed($s),
+            label: $crate::__xform_internal!(@opt_cow_label ($($l)?)),
+            kind: $crate::StageKind::Stateless,
+            detail: ::core::option::Option::None,
+            children: $crate::__private::Vec::new(),
+        });
+        $crate::__xform_internal!(@describe_stages $self, $out, [$($od)* o], [$($sd)*], $($rest)*);
+    };
+    (
+        @describe_stages $self:ident, $out:ident, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal try_map($f:expr)] $($rest:tt)*
+    ) => {
+        $out.push($crate::StageDescriptor {
+            operator: $crate::__private::Cow::Borrowed($s),
+            label: $crate::__xform_internal!(@opt_cow_label ($($l)?)),
+            kind: $crate::StageKind::Fallible,
+            detail: ::core::option::Option::None,
+            children: $crate::__private::Vec::new(),
+        });
+        $crate::__xform_internal!(@describe_stages $self, $out, [$($od)* o], [$($sd)*], $($rest)*);
+    };
+    (
+        @describe_stages $self:ident, $out:ident, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal try_filter($f:expr)] $($rest:tt)*
+    ) => {
+        $out.push($crate::StageDescriptor {
+            operator: $crate::__private::Cow::Borrowed($s),
+            label: $crate::__xform_internal!(@opt_cow_label ($($l)?)),
+            kind: $crate::StageKind::Fallible,
+            detail: ::core::option::Option::None,
+            children: $crate::__private::Vec::new(),
+        });
+        $crate::__xform_internal!(@describe_stages $self, $out, [$($od)* o], [$($sd)*], $($rest)*);
+    };
+    (
+        @describe_stages $self:ident, $out:ident, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal flat_map($f:expr)] $($rest:tt)*
+    ) => {
+        $out.push($crate::StageDescriptor {
+            operator: $crate::__private::Cow::Borrowed($s),
+            label: $crate::__xform_internal!(@opt_cow_label ($($l)?)),
+            kind: $crate::StageKind::FanOut,
+            detail: ::core::option::Option::None,
+            children: $crate::__private::Vec::new(),
+        });
+        $crate::__xform_internal!(@describe_stages $self, $out, [$($od)* o], [$($sd)* s], $($rest)*);
+    };
+    (
+        @describe_stages $self:ident, $out:ident, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal flatten()] $($rest:tt)*
+    ) => {
+        $out.push($crate::StageDescriptor {
+            operator: $crate::__private::Cow::Borrowed($s),
+            label: $crate::__xform_internal!(@opt_cow_label ($($l)?)),
+            kind: $crate::StageKind::FanOut,
+            detail: ::core::option::Option::None,
+            children: $crate::__private::Vec::new(),
+        });
+        $crate::__xform_internal!(@describe_stages $self, $out, [$($od)*], [$($sd)* s], $($rest)*);
+    };
+    (
+        @describe_stages $self:ident, $out:ident, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal take($n:expr)] $($rest:tt)*
+    ) => {
+        $out.push($crate::StageDescriptor {
+            operator: $crate::__private::Cow::Borrowed($s),
+            label: $crate::__xform_internal!(@opt_cow_label ($($l)?)),
+            kind: $crate::StageKind::Slicing,
+            detail: ::core::option::Option::Some($crate::__private::format!(
+                "n = {}",
+                $crate::__xform_internal!(@slot $self.0.state, [$($sd)*])
+            )),
+            children: $crate::__private::Vec::new(),
+        });
+        $crate::__xform_internal!(@describe_stages $self, $out, [$($od)*], [$($sd)* s], $($rest)*);
+    };
+    (
+        @describe_stages $self:ident, $out:ident, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal skip($n:expr)] $($rest:tt)*
+    ) => {
+        $out.push($crate::StageDescriptor {
+            operator: $crate::__private::Cow::Borrowed($s),
+            label: $crate::__xform_internal!(@opt_cow_label ($($l)?)),
+            kind: $crate::StageKind::Slicing,
+            detail: ::core::option::Option::Some($crate::__private::format!(
+                "n = {}",
+                $crate::__xform_internal!(@slot $self.0.state, [$($sd)*])
+            )),
+            children: $crate::__private::Vec::new(),
+        });
+        $crate::__xform_internal!(@describe_stages $self, $out, [$($od)*], [$($sd)* s], $($rest)*);
+    };
+    (
+        @describe_stages $self:ident, $out:ident, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal take_while($f:expr)] $($rest:tt)*
+    ) => {
+        $out.push($crate::StageDescriptor {
+            operator: $crate::__private::Cow::Borrowed($s),
+            label: $crate::__xform_internal!(@opt_cow_label ($($l)?)),
+            kind: $crate::StageKind::Slicing,
+            detail: ::core::option::Option::None,
+            children: $crate::__private::Vec::new(),
+        });
+        $crate::__xform_internal!(@describe_stages $self, $out, [$($od)* o], [$($sd)* s], $($rest)*);
+    };
+    (
+        @describe_stages $self:ident, $out:ident, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal skip_while($f:expr)] $($rest:tt)*
+    ) => {
+        $out.push($crate::StageDescriptor {
+            operator: $crate::__private::Cow::Borrowed($s),
+            label: $crate::__xform_internal!(@opt_cow_label ($($l)?)),
+            kind: $crate::StageKind::Slicing,
+            detail: ::core::option::Option::None,
+            children: $crate::__private::Vec::new(),
+        });
+        $crate::__xform_internal!(@describe_stages $self, $out, [$($od)* o], [$($sd)* s], $($rest)*);
+    };
+    (
+        @describe_stages $self:ident, $out:ident, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal enumerate()] $($rest:tt)*
+    ) => {
+        $out.push($crate::StageDescriptor {
+            operator: $crate::__private::Cow::Borrowed($s),
+            label: $crate::__xform_internal!(@opt_cow_label ($($l)?)),
+            kind: $crate::StageKind::Stateful,
+            detail: ::core::option::Option::None,
+            children: $crate::__private::Vec::new(),
+        });
+        $crate::__xform_internal!(@describe_stages $self, $out, [$($od)*], [$($sd)* s], $($rest)*);
+    };
+    (
+        @describe_stages $self:ident, $out:ident, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal dedup()] $($rest:tt)*
+    ) => {
+        $out.push($crate::StageDescriptor {
+            operator: $crate::__private::Cow::Borrowed($s),
+            label: $crate::__xform_internal!(@opt_cow_label ($($l)?)),
+            kind: $crate::StageKind::Stateful,
+            detail: ::core::option::Option::None,
+            children: $crate::__private::Vec::new(),
+        });
+        $crate::__xform_internal!(@describe_stages $self, $out, [$($od)*], [$($sd)* s], $($rest)*);
+    };
+    (
+        @describe_stages $self:ident, $out:ident, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal scan($init:expr, $f:expr)] $($rest:tt)*
+    ) => {
+        $out.push($crate::StageDescriptor {
+            operator: $crate::__private::Cow::Borrowed($s),
+            label: $crate::__xform_internal!(@opt_cow_label ($($l)?)),
+            kind: $crate::StageKind::Stateful,
+            detail: ::core::option::Option::None,
+            children: $crate::__private::Vec::new(),
+        });
+        $crate::__xform_internal!(@describe_stages $self, $out, [$($od)* o], [$($sd)* s], $($rest)*);
+    };
+    (
+        @describe_stages $self:ident, $out:ident, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal reduce($init:expr, $f:expr)] $($rest:tt)*
+    ) => {
+        $out.push($crate::StageDescriptor {
+            operator: $crate::__private::Cow::Borrowed($s),
+            label: $crate::__xform_internal!(@opt_cow_label ($($l)?)),
+            kind: $crate::StageKind::Reducing,
+            detail: ::core::option::Option::None,
+            children: $crate::__private::Vec::new(),
+        });
+        $crate::__xform_internal!(@describe_stages $self, $out, [$($od)* o], [$($sd)* s], $($rest)*);
+    };
+    (
+        @describe_stages $self:ident, $out:ident, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal chunk($n:expr)] $($rest:tt)*
+    ) => {
+        $out.push($crate::StageDescriptor {
+            operator: $crate::__private::Cow::Borrowed($s),
+            label: $crate::__xform_internal!(@opt_cow_label ($($l)?)),
+            kind: $crate::StageKind::Windowing,
+            detail: ::core::option::Option::Some($crate::__private::format!(
+                "n = {}",
+                $crate::__xform_internal!(@slot $self.0.ops, [$($od)*])
+            )),
+            children: $crate::__private::Vec::new(),
+        });
+        $crate::__xform_internal!(@describe_stages $self, $out, [$($od)* o], [$($sd)* s], $($rest)*);
+    };
+    (
+        @describe_stages $self:ident, $out:ident, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal batch($n:expr)] $($rest:tt)*
+    ) => {
+        $out.push($crate::StageDescriptor {
+            operator: $crate::__private::Cow::Borrowed($s),
+            label: $crate::__xform_internal!(@opt_cow_label ($($l)?)),
+            kind: $crate::StageKind::Windowing,
+            detail: ::core::option::Option::Some($crate::__private::format!(
+                "n = {}",
+                $crate::__xform_internal!(@slot $self.0.ops, [$($od)*])
+            )),
+            children: $crate::__private::Vec::new(),
+        });
+        $crate::__xform_internal!(@describe_stages $self, $out, [$($od)* o], [$($sd)* s], $($rest)*);
+    };
+    (
+        @describe_stages $self:ident, $out:ident, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal chunk_timeout($n:expr, $dur:expr)] $($rest:tt)*
+    ) => {
+        $out.push($crate::StageDescriptor {
+            operator: $crate::__private::Cow::Borrowed($s),
+            label: $crate::__xform_internal!(@opt_cow_label ($($l)?)),
+            kind: $crate::StageKind::Windowing,
+            detail: ::core::option::Option::Some($crate::__private::format!(
+                "n = {}, timeout = {:?}",
+                $crate::__xform_internal!(@slot $self.0.ops, [$($od)*]),
+                ($crate::__xform_internal!(@slot $self.0.state, [$($sd)*])).1
+            )),
+            children: $crate::__private::Vec::new(),
+        });
+        $crate::__xform_internal!(@describe_stages $self, $out, [$($od)* o], [$($sd)* s], $($rest)*);
+    };
+    (
+        @describe_stages $self:ident, $out:ident, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal map_async($f:expr)] $($rest:tt)*
+    ) => {
+        $out.push($crate::StageDescriptor {
+            operator: $crate::__private::Cow::Borrowed($s),
+            label: $crate::__xform_internal!(@opt_cow_label ($($l)?)),
+            kind: $crate::StageKind::Async,
+            detail: ::core::option::Option::None,
+            children: $crate::__private::Vec::new(),
+        });
+        $crate::__xform_internal!(@describe_stages $self, $out, [$($od)* o], [$($sd)*], $($rest)*);
+    };
+    (
+        @describe_stages $self:ident, $out:ident, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal and_then_async($f:expr)] $($rest:tt)*
+    ) => {
+        $out.push($crate::StageDescriptor {
+            operator: $crate::__private::Cow::Borrowed($s),
+            label: $crate::__xform_internal!(@opt_cow_label ($($l)?)),
+            kind: $crate::StageKind::Async,
+            detail: ::core::option::Option::None,
+            children: $crate::__private::Vec::new(),
+        });
+        $crate::__xform_internal!(@describe_stages $self, $out, [$($od)* o], [$($sd)*], $($rest)*);
+    };
+    (
+        @describe_stages $self:ident, $out:ident, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal filter_map_async($f:expr)] $($rest:tt)*
+    ) => {
+        $out.push($crate::StageDescriptor {
+            operator: $crate::__private::Cow::Borrowed($s),
+            label: $crate::__xform_internal!(@opt_cow_label ($($l)?)),
+            kind: $crate::StageKind::Async,
+            detail: ::core::option::Option::None,
+            children: $crate::__private::Vec::new(),
+        });
+        $crate::__xform_internal!(@describe_stages $self, $out, [$($od)* o], [$($sd)*], $($rest)*);
+    };
+    (
+        @describe_stages $self:ident, $out:ident, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal try_filter_map_async($f:expr)] $($rest:tt)*
+    ) => {
+        $out.push($crate::StageDescriptor {
+            operator: $crate::__private::Cow::Borrowed($s),
+            label: $crate::__xform_internal!(@opt_cow_label ($($l)?)),
+            kind: $crate::StageKind::Async,
+            detail: ::core::option::Option::None,
+            children: $crate::__private::Vec::new(),
+        });
+        $crate::__xform_internal!(@describe_stages $self, $out, [$($od)* o], [$($sd)*], $($rest)*);
     };
 }

@@ -1,8 +1,13 @@
 //! Modular binary composition ([`Then`]) for synchronous and asynchronous transducers.
 
+use alloc::borrow::Cow;
+use alloc::vec::Vec;
 use core::future::Future;
 use core::ops::ControlFlow;
 
+use crate::describe::{
+    Describe, PipelineDescriptor, StageDescriptor, StageKind, trace_stage_enter,
+};
 use crate::traits::{AsyncSink, AsyncTransducer, FnSink, StepFlow, SyncTransducer};
 
 /// Binary transducer combinator that feeds every output of `A` into `B` with cascading flush
@@ -408,17 +413,95 @@ where
     }
 }
 
+impl<A, B> Describe for Then<A, B>
+where
+    A: Describe,
+    B: Describe,
+{
+    fn describe(&self) -> PipelineDescriptor {
+        let first = self.first.describe();
+        let second = self.second.describe();
+        let mut stages = Vec::new();
+        append_composed_stages(&mut stages, first.name, first.stages);
+        append_composed_stages(&mut stages, second.name, second.stages);
+        PipelineDescriptor {
+            name: None,
+            input_type: first.input_type,
+            output_type: second.output_type,
+            error_type: first.error_type,
+            is_async: first.is_async || second.is_async,
+            stages,
+        }
+    }
+}
+
+fn append_composed_stages(
+    out: &mut Vec<StageDescriptor>,
+    name: Option<Cow<'static, str>>,
+    stages: Vec<StageDescriptor>,
+) {
+    if let Some(name) = name {
+        out.push(StageDescriptor {
+            operator: Cow::Borrowed("then"),
+            label: Some(name),
+            kind: StageKind::Composite,
+            detail: None,
+            children: stages,
+        });
+    } else {
+        out.extend(stages);
+    }
+}
+
 /// Transparent wrapper marking a sub-transducer spliced via `pipe(sub)` inside [`xform!`](crate::xform).
 #[doc(hidden)]
-#[repr(transparent)]
 #[derive(Debug, Clone, Copy)]
-pub struct Piped<Sub>(pub Sub);
+pub struct Piped<Sub> {
+    sub: Sub,
+    operator: &'static str,
+    label: Option<&'static str>,
+}
 
 impl<Sub> Piped<Sub> {
     #[inline]
     #[must_use]
     pub const fn new(sub: Sub) -> Self {
-        Self(sub)
+        Self {
+            sub,
+            operator: "pipe",
+            label: None,
+        }
+    }
+
+    #[inline]
+    #[must_use]
+    pub const fn with_meta(sub: Sub, operator: &'static str, label: Option<&'static str>) -> Self {
+        Self {
+            sub,
+            operator,
+            label,
+        }
+    }
+}
+
+impl<Sub: Describe> Describe for Piped<Sub> {
+    fn describe(&self) -> PipelineDescriptor {
+        let sub_desc = self.sub.describe();
+        let stage = StageDescriptor {
+            operator: Cow::Borrowed(self.operator),
+            label: self.label.map(Cow::Borrowed),
+            kind: StageKind::Composite,
+            detail: sub_desc.name.map(Cow::into_owned),
+            children: sub_desc.stages,
+        };
+        PipelineDescriptor {
+            name: None,
+            input_type: sub_desc.input_type,
+            output_type: sub_desc.output_type,
+            error_type: sub_desc.error_type,
+            is_async: sub_desc.is_async,
+            stages: alloc::vec![stage],
+        }
     }
 }
 
@@ -434,7 +517,10 @@ where
     where
         F: FnMut(Self::Out) -> Result<ControlFlow<()>, Self::Err>,
     {
-        self.0.push_sync(val, on_item)
+        if let Some(lbl) = self.label {
+            trace_stage_enter(lbl, self.operator);
+        }
+        self.sub.push_sync(val, on_item)
     }
 
     #[inline]
@@ -442,7 +528,7 @@ where
     where
         F: FnMut(Self::Out) -> Result<ControlFlow<()>, Self::Err>,
     {
-        self.0.flush_sync(on_item)
+        self.sub.flush_sync(on_item)
     }
 
     #[inline]
@@ -451,7 +537,15 @@ where
         I: IntoIterator<Item = In>,
         F: FnMut(Self::Out) -> Result<ControlFlow<()>, Self::Err>,
     {
-        self.0.drive_sync(upstream, on_item)
+        if let Some(lbl) = self.label {
+            let op = self.operator;
+            let traced = upstream.into_iter().inspect(move |_| {
+                trace_stage_enter(lbl, op);
+            });
+            self.sub.drive_sync(traced, on_item)
+        } else {
+            self.sub.drive_sync(upstream, on_item)
+        }
     }
 
     #[inline]
@@ -459,7 +553,14 @@ where
     where
         I: IntoIterator<Item = In>,
     {
-        self.0.into_iter_sync(upstream)
+        let label = self.label;
+        let op = self.operator;
+        let traced = upstream.into_iter().inspect(move |_| {
+            if let Some(lbl) = label {
+                trace_stage_enter(lbl, op);
+            }
+        });
+        self.sub.into_iter_sync(traced)
     }
 
     #[inline]
@@ -467,7 +568,14 @@ where
     where
         I: IntoIterator<Item = In>,
     {
-        self.0.collect_sync(upstream)
+        let label = self.label;
+        let op = self.operator;
+        let traced = upstream.into_iter().inspect(move |_| {
+            if let Some(lbl) = label {
+                trace_stage_enter(lbl, op);
+            }
+        });
+        self.sub.collect_sync(traced)
     }
 
     #[doc(hidden)]
@@ -479,7 +587,16 @@ where
     where
         I: IntoIterator<Item = Result<In, Self::Err>>,
     {
-        self.0.__into_try_iter_sync(upstream)
+        let label = self.label;
+        let op = self.operator;
+        let traced = upstream.into_iter().inspect(move |res| {
+            if res.is_ok()
+                && let Some(lbl) = label
+            {
+                trace_stage_enter(lbl, op);
+            }
+        });
+        self.sub.__into_try_iter_sync(traced)
     }
 }
 
@@ -500,7 +617,10 @@ where
         F: FnMut(Self::Out) -> Fut + Send,
         Fut: Future<Output = Result<ControlFlow<()>, Self::Err>> + Send,
     {
-        self.0.push_async(val, on_item)
+        if let Some(lbl) = self.label {
+            trace_stage_enter(lbl, self.operator);
+        }
+        self.sub.push_async(val, on_item)
     }
 
     #[inline]
@@ -512,7 +632,7 @@ where
         F: FnMut(Self::Out) -> Fut + Send,
         Fut: Future<Output = Result<ControlFlow<()>, Self::Err>> + Send,
     {
-        self.0.flush_async(on_item)
+        self.sub.flush_async(on_item)
     }
 
     #[doc(hidden)]
@@ -526,7 +646,10 @@ where
         In: Send,
         S: AsyncSink<Self::Out, Err = Self::Err>,
     {
-        self.0.__push_sink_async(val, sink)
+        if let Some(lbl) = self.label {
+            trace_stage_enter(lbl, self.operator);
+        }
+        self.sub.__push_sink_async(val, sink)
     }
 
     #[doc(hidden)]
@@ -538,13 +661,13 @@ where
     where
         S: AsyncSink<Self::Out, Err = Self::Err>,
     {
-        self.0.__flush_sink_async(sink)
+        self.sub.__flush_sink_async(sink)
     }
 
     #[cfg(feature = "std")]
     #[inline]
     fn next_deadline(&self) -> Option<std::time::Instant> {
-        self.0.next_deadline()
+        self.sub.next_deadline()
     }
 
     #[cfg(feature = "std")]
@@ -558,7 +681,7 @@ where
         F: FnMut(Self::Out) -> Fut + Send,
         Fut: Future<Output = Result<ControlFlow<()>, Self::Err>> + Send,
     {
-        self.0.poll_timeout_async(now, on_item)
+        self.sub.poll_timeout_async(now, on_item)
     }
 
     #[cfg(feature = "std")]
@@ -572,6 +695,6 @@ where
     where
         S: AsyncSink<Self::Out, Err = Self::Err>,
     {
-        self.0.__poll_timeout_sink_async(now, sink)
+        self.sub.__poll_timeout_sink_async(now, sink)
     }
 }

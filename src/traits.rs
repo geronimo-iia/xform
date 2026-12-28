@@ -1177,44 +1177,62 @@ where
 #[doc(hidden)]
 #[inline(always)]
 #[allow(clippy::inline_always)]
-pub const fn bind_piped_sync<In, Err, Sub>(sub: Sub) -> Piped<Sub>
+pub const fn bind_piped_sync<In, Err, Sub>(
+    sub: Sub,
+    operator: &'static str,
+    label: Option<&'static str>,
+) -> Piped<Sub>
 where
     Sub: SyncTransducer<In, Err = Err>,
 {
-    Piped::new(sub)
+    Piped::with_meta(sub, operator, label)
 }
 
 #[doc(hidden)]
 #[inline(always)]
 #[allow(clippy::inline_always)]
-pub const fn bind_piped_async<In, Err, Sub>(sub: Sub) -> Piped<Sub>
+pub const fn bind_piped_async<In, Err, Sub>(
+    sub: Sub,
+    operator: &'static str,
+    label: Option<&'static str>,
+) -> Piped<Sub>
 where
     Sub: AsyncTransducer<In, Err = Err>,
 {
-    Piped::new(sub)
+    Piped::with_meta(sub, operator, label)
 }
 
 #[doc(hidden)]
 #[inline(always)]
 #[allow(clippy::inline_always)]
-pub fn chain_sub_sync<In, Err, Prev, Sub>(prev: Prev, sub: Sub) -> Then<Prev, Piped<Sub>>
+pub fn chain_sub_sync<In, Err, Prev, Sub>(
+    prev: Prev,
+    sub: Sub,
+    operator: &'static str,
+    label: Option<&'static str>,
+) -> Then<Prev, Piped<Sub>>
 where
     Prev: SyncTransducer<In, Err = Err>,
     Sub: SyncTransducer<Prev::Out, Err = Err>,
 {
-    Then::new(prev, Piped::new(sub))
+    Then::new(prev, Piped::with_meta(sub, operator, label))
 }
 
 #[doc(hidden)]
 #[inline(always)]
 #[allow(clippy::inline_always)]
-pub fn chain_sub_async<In, Err, Prev, Sub>(prev: Prev, sub: Sub) -> Then<Prev, Piped<Sub>>
+pub fn chain_sub_async<In, Err, Prev, Sub>(
+    prev: Prev,
+    sub: Sub,
+    operator: &'static str,
+    label: Option<&'static str>,
+) -> Then<Prev, Piped<Sub>>
 where
     In: Send,
     Prev: AsyncTransducer<In, Err = Err>,
     Sub: AsyncTransducer<Prev::Out, Err = Err>,
 {
-    Then::new(prev, Piped::new(sub))
+    Then::new(prev, Piped::with_meta(sub, operator, label))
 }
 
 #[doc(hidden)]

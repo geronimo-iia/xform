@@ -12,13 +12,10 @@ extern crate alloc;
 #[cfg(feature = "std")]
 extern crate std;
 
-// Silence `cargo::unused_dependencies` warnings for optional dependencies wired in Phase 4.
-#[cfg(feature = "tracing")]
-use tracing as _;
-
 #[cfg(feature = "tokio")]
 pub mod channel;
 pub mod compose;
+pub mod describe;
 mod macros;
 #[cfg(feature = "futures")]
 pub mod stream;
@@ -27,6 +24,7 @@ pub mod traits;
 #[cfg(feature = "tokio")]
 pub use channel::StopReason;
 pub use compose::Then;
+pub use describe::{Describe, PipelineDescriptor, StageDescriptor, StageKind};
 #[cfg(feature = "futures")]
 pub use stream::SafeAsyncStream;
 pub use traits::{AsyncTransducer, StepFlow, SyncTransducer};
@@ -35,6 +33,7 @@ pub use traits::{AsyncTransducer, StepFlow, SyncTransducer};
 #[doc(hidden)]
 pub mod __private {
     pub use crate::compose::{Piped, Then};
+    pub use crate::describe::{trace_stage_enter, trace_stage_error};
     #[cfg(feature = "std")]
     pub use crate::traits::now_instant;
     pub use crate::traits::{
@@ -46,5 +45,7 @@ pub mod __private {
         check_try_filter_map_async, check_try_map, make_async, make_async_from_marker, make_sync,
         make_sync_from_marker, none_iter_for,
     };
+    pub use alloc::borrow::Cow;
+    pub use alloc::format;
     pub use alloc::vec::Vec;
 }
