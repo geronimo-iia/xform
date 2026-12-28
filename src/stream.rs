@@ -137,6 +137,29 @@ impl<T> FusedStream for SafeAsyncStream<T> {
 /// Automatically runs [`AsyncTransducer::flush_async`] when `upstream` ends cleanly or when an
 /// internal stage signals [`StepFlow::SourceDone`] (such as `take(N)`). Errors are yielded as a
 /// terminal `Err(e)` item before ending the stream.
+///
+/// # Example
+///
+/// ```
+/// # #[cfg(feature = "tokio")]
+/// # fn main() {
+/// # let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+/// # rt.block_on(async {
+/// use futures_util::stream::{self, StreamExt as _};
+/// use xform::{AsyncTransducer, xform};
+///
+/// let pipe = xform!(u32 {
+///     map_async(|x| async move { x * 2 }) =>
+///     chunk(2) =>
+/// });
+///
+/// let out: Vec<_> = pipe.into_stream(stream::iter([1, 2, 3])).collect().await;
+/// assert_eq!(out, vec![Ok(vec![2, 4]), Ok(vec![6])]);
+/// # });
+/// # }
+/// # #[cfg(not(feature = "tokio"))]
+/// # fn main() {}
+/// ```
 pub fn into_stream<T, In, St>(
     mut transducer: T,
     upstream: St,

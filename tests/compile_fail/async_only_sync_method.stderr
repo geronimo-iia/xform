@@ -1,0 +1,14 @@
+error[E0599]: no method named `into_iter_sync` found for struct `__Xform<__In, __Err, __Ops, __State>` in the current scope
+ --> tests/compile_fail/async_only_sync_method.rs:7:22
+  |
+4 |       let pipe = xform!(u32, &'static str {
+  |  ________________-
+5 | |         and_then_async(|x| async move { Ok(x + 1) }) =>
+6 | |     });
+  | |______- method `into_iter_sync` not found for this struct
+7 |       let _iter = pipe.into_iter_sync([1, 2, 3]);
+  |                        ^^^^^^^^^^^^^^ method not found in `__Xform<u32, &str, ({closure@$DIR/tests/compile_fail/async_only_sync_method.rs:5:24: 5:27}, ()), ()>`
+  |
+  = help: items from traits can only be used if the trait is implemented and in scope
+  = note: the following trait defines an item `into_iter_sync`, perhaps you need to implement it:
+          candidate #1: `SyncTransducer`

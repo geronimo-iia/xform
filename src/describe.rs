@@ -164,6 +164,22 @@ impl PipelineDescriptor {
 /// Compile-time structural introspection trait implemented automatically for every
 /// [`xform!`](crate::xform), [`define_transducer!`](crate::define_transducer), and
 /// [`Then`](crate::Then) pipeline.
+///
+/// # Example
+///
+/// ```
+/// use xform::{Describe, StageKind, xform};
+///
+/// let pipe = xform!(u32 {
+///     ["even"]  filter(|x| *x % 2 == 0) =>
+///     ["batch"] chunk(4) =>
+/// });
+///
+/// let desc = pipe.describe();
+/// assert_eq!(desc.stages.len(), 2);
+/// assert_eq!(desc.stages[1].kind, StageKind::Windowing);
+/// assert!(desc.to_mermaid().starts_with("flowchart LR"));
+/// ```
 pub trait Describe {
     /// Returns the static [`PipelineDescriptor`] for this transducer.
     fn describe(&self) -> PipelineDescriptor;

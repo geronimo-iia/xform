@@ -92,6 +92,35 @@ where
 /// In-flight `push_async`, `poll_timeout_async`, and `flush_async` futures are raced directly
 /// against `cancel.cancelled()`, ensuring slow async stages and stalled bounded `tx` sends abort
 /// immediately on cancellation.
+///
+/// # Example
+///
+/// ```
+/// # let rt = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
+/// # rt.block_on(async {
+/// use tokio::sync::mpsc;
+/// use tokio_util::sync::CancellationToken;
+/// use xform::{AsyncTransducer, StopReason, xform};
+///
+/// let pipe = xform!(u32 {
+///     map(|x| x * 10) =>
+///     chunk(2) =>
+/// });
+///
+/// let (in_tx, in_rx) = mpsc::channel(8);
+/// let (out_tx, mut out_rx) = mpsc::channel(8);
+/// for v in [1, 2, 3] {
+///     in_tx.send(v).await.unwrap();
+/// }
+/// drop(in_tx);
+///
+/// let reason = pipe.run_channel(in_rx, out_tx, CancellationToken::new()).await;
+/// assert_eq!(reason, StopReason::UpstreamClosed);
+/// assert_eq!(out_rx.recv().await, Some(Ok(vec![10, 20])));
+/// assert_eq!(out_rx.recv().await, Some(Ok(vec![30])));
+/// assert_eq!(out_rx.recv().await, None);
+/// # });
+/// ```
 pub async fn run_channel<T, In>(
     mut transducer: T,
     mut rx: mpsc::Receiver<In>,

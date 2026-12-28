@@ -15,6 +15,23 @@ use crate::traits::{AsyncSink, AsyncTransducer, FnSink, StepFlow, SyncTransducer
 ///
 /// Created via [`SyncTransducer::then`], [`AsyncTransducer::then_async`], [`Then::new`], or the
 /// `pipe(sub)` stage inside [`xform!`](crate::xform).
+///
+/// # Example
+///
+/// ```
+/// use xform::{SyncTransducer, xform};
+///
+/// let first = xform!(u32 {
+///     filter(|x| *x % 2 == 0) =>
+///     chunk(2) =>
+/// });
+/// let second = xform!(Vec<u32> {
+///     map(|batch| batch.into_iter().sum::<u32>()) =>
+/// });
+///
+/// let out = first.then(second).collect_sync([1, 2, 3, 4, 5, 6]).unwrap();
+/// assert_eq!(out, vec![6, 6]);
+/// ```
 #[must_use]
 #[derive(Debug, Clone, Copy)]
 pub struct Then<A, B> {

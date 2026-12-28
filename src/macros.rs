@@ -2,15 +2,30 @@
 
 /// Compiles an inline monadic transducer pipeline into a flat, zero-allocation state machine.
 ///
-/// Pipelines without `*_async` stages automatically implement **both**
+/// Pipelines without `*_async` or `chunk_timeout` stages automatically implement **both**
 /// [`SyncTransducer`](crate::SyncTransducer) and [`AsyncTransducer`](crate::AsyncTransducer).
 /// Pipelines containing async stages (`map_async`, `and_then_async`, `filter_map_async`,
 /// `try_filter_map_async`, `chunk_timeout`, `pipe_async`) implement
-/// [`AsyncTransducer`](crate::AsyncTransducer).
+/// [`AsyncTransducer`](crate::AsyncTransducer). Every generated pipeline also implements
+/// [`Describe`](crate::Describe).
 ///
 /// When `$err_ty` is omitted (`xform!(InType { ... })`), the error type defaults to
 /// [`core::convert::Infallible`]. Every stage optionally accepts a leading `["stage_label"]`
-/// annotation.
+/// annotation used by [`Describe`](crate::Describe) and the optional `tracing` feature.
+///
+/// # Supported Operators
+///
+/// | Category | Operators |
+/// |---|---|
+/// | **Stateless** | `map(f)`, `filter(pred)`, `filter_map(f)`, `inspect(f)` / `tap(f)` |
+/// | **Fallible** | `try_map(f)` / `and_then(f)`, `try_filter(pred)` |
+/// | **Async** | `map_async(f)`, `and_then_async(f)`, `filter_map_async(f)`, `try_filter_map_async(f)` |
+/// | **1-to-Many** | `flat_map(f)`, `flatten()` |
+/// | **Slicing** | `take(n)`, `skip(n)`, `take_while(pred)`, `skip_while(pred)` |
+/// | **Stateful** | `enumerate()`, `dedup()`, `scan(init, f)` |
+/// | **Windowing** | `chunk(n)` (flushes remainder), `batch(n)` (drops remainder), `chunk_timeout(n, dur)` (`std`) |
+/// | **Reducing** | `reduce(init, f)` / `fold(init, f)` (emits once on flush) |
+/// | **Composition** | `pipe(sub_sync)`, `pipe_async(sub_async)` |
 ///
 /// # Examples
 ///

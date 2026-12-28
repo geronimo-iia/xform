@@ -1,11 +1,36 @@
 //! Compile-time loop-fused monadic transducers for push and pull pipelines in pure safe Rust.
 //!
 //! `xform` compiles a single declarative pipeline definition ([`xform!`] or
-//! [`define_transducer!`]) into a flat zero-allocation state machine supporting both
-//! synchronous ([`SyncTransducer`]) and asynchronous ([`AsyncTransducer`]) push and pull
-//! execution modes under `#![no_std]` + `alloc` and `#![forbid(unsafe_code)]`.
+//! [`define_transducer!`]) into a flat, zero-allocation state machine that drives all four
+//! execution quadrants under `#![no_std]` + `alloc` and `#![forbid(unsafe_code)]`:
+//!
+//! - **Sync Pull:** [`SyncTransducer::into_iter_sync`] (`Iterator`) and
+//!   [`SyncTransducer::drive_sync`] / [`SyncTransducer::collect_sync`]
+//! - **Sync Push:** [`SyncTransducer::push_sync`] + [`SyncTransducer::flush_sync`]
+//! - **Async Pull (`futures`):** [`AsyncTransducer::into_stream`] ([`SafeAsyncStream`])
+//! - **Async Push (`tokio`):** [`AsyncTransducer::push_async`] +
+//!   [`AsyncTransducer::flush_async`] and [`AsyncTransducer::run_channel`]
+//! - **Introspection:** automatic [`Describe`] with [`PipelineDescriptor::to_mermaid`] and
+//!   [`PipelineDescriptor::to_tree_string`]
+//!
+//! # Quick Start
+//!
+//! ```
+//! use xform::{Describe, SyncTransducer, xform};
+//!
+//! let pipe = xform!(u32 {
+//!     ["expand"] flat_map(|n| [n, n * 10]) =>
+//!     ["even"]   filter(|x| *x % 2 == 0) =>
+//!     ["window"] chunk(2) =>
+//!     ["sum"]    map(|c| c.into_iter().sum::<u32>()) =>
+//! });
+//!
+//! assert_eq!(pipe.describe().stages.len(), 4);
+//! assert_eq!(pipe.collect_sync([1, 2, 3]).unwrap(), vec![12, 50]);
+//! ```
 
 #![no_std]
+#![warn(missing_docs)]
 
 extern crate alloc;
 

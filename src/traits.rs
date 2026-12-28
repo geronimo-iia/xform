@@ -112,6 +112,40 @@ where
 
 /// Synchronous monadic transducer transforming `In` items into `0..N` `Self::Out` items
 /// with short-circuiting [`StepFlow`] and fallible `Self::Err` propagation.
+///
+/// Pipelines built with [`xform!`](crate::xform) or [`define_transducer!`](crate::define_transducer)
+/// that contain no async-only operators automatically implement both `SyncTransducer` and
+/// [`AsyncTransducer`].
+///
+/// # Example
+///
+/// ```
+/// use core::ops::ControlFlow;
+/// use xform::{StepFlow, SyncTransducer, xform};
+///
+/// let mut pipe = xform!(u32 {
+///     filter(|x| *x % 2 == 0) =>
+///     chunk(2) =>
+/// });
+///
+/// let mut out = Vec::new();
+/// for item in [1, 2, 3, 4, 5, 6] {
+///     let flow = pipe
+///         .push_sync(item, |batch| {
+///             out.push(batch);
+///             Ok(ControlFlow::Continue(()))
+///         })
+///         .unwrap();
+///     assert_eq!(flow, StepFlow::Continue);
+/// }
+/// let _ = pipe
+///     .flush_sync(|batch| {
+///         out.push(batch);
+///         Ok(ControlFlow::Continue(()))
+///     })
+///     .unwrap();
+/// assert_eq!(out, vec![vec![2, 4], vec![6]]);
+/// ```
 pub trait SyncTransducer<In>: Sized {
     /// Output item type emitted downstream.
     type Out;
@@ -271,10 +305,38 @@ pub trait SyncTransducer<In>: Sized {
 ///
 /// # Cancel Safety
 ///
-/// Dropping an entire `AsyncTransducer` task (such as on channel cancellation) is 100% memory-safe
-/// and leak-free. Callers driving `push_async` directly on a borrowed `&mut self` should not abort
-/// an in-flight `push_async` future mid-`.await` if they intend to continue feeding the same
-/// stateful instance without losing the in-flight item.
+/// - **Task-level cancellation** (such as [`AsyncTransducer::run_channel`] firing its
+///   `CancellationToken`) drops the entire transducer cleanly and is 100% memory-safe and
+///   leak-free.
+/// - **Reusable `&mut self` callers** driving [`push_async`](Self::push_async),
+///   [`flush_async`](Self::flush_async), or [`poll_timeout_async`](Self::poll_timeout_async)
+///   directly must **not** cancel/drop an in-flight future mid-`.await` if they intend to keep
+///   feeding the same stateful transducer without loss, because an item already popped from a
+///   `chunk` buffer or expanded in a `flat_map` loop before the `.await` point lives inside the
+///   dropped future frame. For recoverable per-item timeouts, apply `tokio::time::timeout` inside
+///   `and_then_async`.
+///
+/// # Example
+///
+/// ```
+/// # #[cfg(feature = "tokio")]
+/// # fn main() {
+/// # let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+/// # rt.block_on(async {
+/// use xform::{AsyncTransducer, xform};
+///
+/// let pipe = xform!(u32, &'static str {
+///     and_then_async(|x| async move {
+///         if x == 0 { Err("zero") } else { Ok(x * 10) }
+///     }) =>
+/// });
+///
+/// assert_eq!(pipe.collect_async([1, 2, 3]).await, Ok(vec![10, 20, 30]));
+/// # });
+/// # }
+/// # #[cfg(not(feature = "tokio"))]
+/// # fn main() {}
+/// ```
 pub trait AsyncTransducer<In>: Sized + Send {
     /// Output item type emitted downstream.
     type Out: Send;
