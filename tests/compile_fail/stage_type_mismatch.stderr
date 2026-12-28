@@ -89,7 +89,7 @@ note: required by a bound in `xform::traits::make_sync`
   |                           ^^^^^^^^^ required by this bound in `make_sync`
   = note: this error originates in the macro `$crate::__xform_internal` which comes from the expansion of the macro `xform` (in Nightly builds, run with -Z macro-backtrace for more info)
 help: consider wrapping the function in a closure
- -->  $DIR/src/macros.rs
+ --> src/macros.rs
   |
   |         $crate::__private::make_sync::<$in_ty, _, $err_ty, _, _, _>(__builder, |arg0: u32| __Xform::new(/* String */))
   |                                                                                +++++++++++             ++++++++++++++
