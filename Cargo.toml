@@ -14,7 +14,7 @@ categories = ["algorithms", "asynchronous", "concurrency", "data-structures", "n
 default = ["std"]
 alloc = []
 std = ["alloc", "futures-core?/std", "serde?/std", "tracing?/std"]
-futures = ["alloc", "dep:futures-core"]
+futures = ["std", "dep:futures-core"]
 tokio = ["std", "futures", "dep:tokio", "dep:tokio-util"]
 serde = ["alloc", "dep:serde"]
 tracing = ["alloc", "dep:tracing"]
@@ -27,7 +27,7 @@ serde = { version = "1", default-features = false, features = ["derive", "alloc"
 tracing = { version = "0.1", default-features = false, optional = true }
 
 [dev-dependencies]
-tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "time"] }
+tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "test-util", "time"] }
 
 [lints.rust]
 unsafe_code = "forbid"

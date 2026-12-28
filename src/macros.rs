@@ -5,7 +5,8 @@
 /// Pipelines without `*_async` stages automatically implement **both**
 /// [`SyncTransducer`](crate::SyncTransducer) and [`AsyncTransducer`](crate::AsyncTransducer).
 /// Pipelines containing async stages (`map_async`, `and_then_async`, `filter_map_async`,
-/// `try_filter_map_async`, `pipe_async`) implement [`AsyncTransducer`](crate::AsyncTransducer).
+/// `try_filter_map_async`, `chunk_timeout`, `pipe_async`) implement
+/// [`AsyncTransducer`](crate::AsyncTransducer).
 ///
 /// When `$err_ty` is omitted (`xform!(InType { ... })`), the error type defaults to
 /// [`core::convert::Infallible`]. Every stage optionally accepts a leading `["stage_label"]`
@@ -328,6 +329,9 @@ macro_rules! __xform_internal {
     (@normalize_one $target:tt $ctx:tt [$($acc:tt)*] ($($lbl:literal)?) batch($n:expr $(,)?) [$($rest:tt)*]) => {
         $crate::__xform_internal! { @normalize $target $ctx [$($acc)* [($($lbl)?) "batch" batch($n)]] $($rest)* }
     };
+    (@normalize_one $target:tt $ctx:tt [$($acc:tt)*] ($($lbl:literal)?) chunk_timeout($n:expr, $dur:expr $(,)?) [$($rest:tt)*]) => {
+        $crate::__xform_internal! { @normalize $target $ctx [$($acc)* [($($lbl)?) "chunk_timeout" chunk_timeout($n, $dur)]] $($rest)* }
+    };
     (@normalize_one $target:tt $ctx:tt [$($acc:tt)*] ($($lbl:literal)?) pipe($sub:expr $(,)?) [$($rest:tt)*]) => {
         $crate::__xform_internal! { @normalize $target $ctx [$($acc)* [($($lbl)?) "pipe" pipe($sub)]] $($rest)* }
     };
@@ -370,6 +374,9 @@ macro_rules! __xform_internal {
         $crate::__xform_internal! { @route_mode async_only $target $ctx $all }
     };
     (@dispatch_mode $target:tt $ctx:tt $all:tt [[($($l:literal)?) $s:literal pipe_async($sub:expr)] $($rest:tt)*]) => {
+        $crate::__xform_internal! { @route_mode async_only $target $ctx $all }
+    };
+    (@dispatch_mode $target:tt $ctx:tt $all:tt [[($($l:literal)?) $s:literal chunk_timeout($n:expr, $dur:expr)] $($rest:tt)*]) => {
         $crate::__xform_internal! { @route_mode async_only $target $ctx $all }
     };
     (@dispatch_mode $target:tt $ctx:tt $all:tt [$head:tt $($rest:tt)*]) => {
@@ -1289,6 +1296,29 @@ macro_rules! __xform_internal {
 
     (
         @analyze $mode:ident $in_spec:tt $cur_ty:ty
+        [$($pool:tt)*]
+        [$($params:ident)*] [$($sbounds:tt)*] [$($abounds:tt)*]
+        [$($ops_acc:ty),*] [$($st_acc:ty),*]
+        $all:tt [[($($l:literal)?) $s:literal chunk_timeout($n:expr, $dur:expr)] $($rest:tt)*]
+    ) => {
+        $crate::__xform_internal!(
+            @analyze $mode $in_spec $crate::__private::Vec<$cur_ty>
+            [$($pool)*]
+            [$($params)*]
+            [$($sbounds)*]
+            [$($abounds)*]
+            [$($ops_acc,)* usize]
+            [$($st_acc,)* (
+                ::core::option::Option<$crate::__private::Vec<$cur_ty>>,
+                ::std::time::Duration,
+                ::core::option::Option<::std::time::Instant>,
+            )]
+            $all [$($rest)*]
+        )
+    };
+
+    (
+        @analyze $mode:ident $in_spec:tt $cur_ty:ty
         [($F:ident, $T:ident, $U:ident) $($pool:tt)*]
         [$($params:ident)*] [$($sbounds:tt)*] [$($abounds:tt)*]
         [$($ops_acc:ty),*] [$($st_acc:ty),*]
@@ -1558,6 +1588,9 @@ macro_rules! __xform_internal {
     };
     (@build_chain ($acc:expr) [($($l:literal)?) $s:literal batch($n:expr)] $($rest:tt)*) => {
         $crate::__xform_internal!(@build_chain ($acc.batch($n)) $($rest)*)
+    };
+    (@build_chain ($acc:expr) [($($l:literal)?) $s:literal chunk_timeout($n:expr, $dur:expr)] $($rest:tt)*) => {
+        $crate::__xform_internal!(@build_chain ($acc.chunk_timeout($n, $dur)) $($rest)*)
     };
     (@build_chain ($acc:expr) [($($l:literal)?) $s:literal map_async($f:expr)] $($rest:tt)*) => {
         $crate::__xform_internal!(@build_chain ($acc.map_async($f)) $($rest)*)
@@ -2793,6 +2826,61 @@ macro_rules! __xform_internal {
                     ::core::result::Result::Ok($crate::StepFlow::Continue)
                 }
             }
+
+            #[cfg(feature = "std")]
+            #[inline]
+            fn next_deadline(&self) -> ::core::option::Option<::std::time::Instant> {
+                let mut __min: ::core::option::Option<::std::time::Instant> =
+                    ::core::option::Option::None;
+                $crate::__xform_internal!(
+                    @next_deadline self, __min, [], [], $($stages)*
+                );
+                __min
+            }
+
+            #[cfg(feature = "std")]
+            #[inline]
+            fn poll_timeout_async<__SinkF, __SinkFut>(
+                &mut self,
+                __now: ::std::time::Instant,
+                mut __on_item: __SinkF,
+            ) -> impl ::core::future::Future<Output = ::core::result::Result<$crate::StepFlow, Self::Err>>
+                + ::core::marker::Send
+            where
+                __SinkF: ::core::ops::FnMut(Self::Out) -> __SinkFut + ::core::marker::Send,
+                __SinkFut: ::core::future::Future<
+                        Output = ::core::result::Result<::core::ops::ControlFlow<()>, Self::Err>,
+                    > + ::core::marker::Send,
+            {
+                async move {
+                    let _ = (__now, &mut __on_item);
+                    $crate::__xform_internal!(
+                        @poll_timeout_async self, __now, (closure_sink __on_item), [], [], $($stages)*
+                    );
+                    ::core::result::Result::Ok($crate::StepFlow::Continue)
+                }
+            }
+
+            #[cfg(feature = "std")]
+            #[doc(hidden)]
+            #[inline]
+            fn __poll_timeout_sink_async<__Sink>(
+                &mut self,
+                __now: ::std::time::Instant,
+                __sink: &mut __Sink,
+            ) -> impl ::core::future::Future<Output = ::core::result::Result<$crate::StepFlow, Self::Err>>
+                + ::core::marker::Send
+            where
+                __Sink: $crate::__private::AsyncSink<Self::Out, Err = Self::Err>,
+            {
+                async move {
+                    let _ = (__now, &mut *__sink);
+                    $crate::__xform_internal!(
+                        @poll_timeout_async self, __now, (trait_sink __sink), [], [], $($stages)*
+                    );
+                    ::core::result::Result::Ok($crate::StepFlow::Continue)
+                }
+            }
         }
     };
 
@@ -3070,6 +3158,41 @@ macro_rules! __xform_internal {
     };
     (
         @emit_async $self:ident, $val:ident, $lbl:lifetime, $flow:ident, $sink:tt,
+        [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal chunk_timeout($n:expr, $dur:expr)] $($rest:tt)*
+    ) => {
+        let __emit_chunk = {
+            let __n: usize = $crate::__xform_internal!(@slot $self.0.ops, [$($od)*]);
+            let (__opt_buf, __dur, __deadline) =
+                &mut ($crate::__xform_internal!(@slot $self.0.state, [$($sd)*]));
+            match __opt_buf.as_mut() {
+                ::core::option::Option::Some(__buf) => {
+                    let __was_empty = __buf.is_empty();
+                    if __was_empty && __buf.capacity() < __n {
+                        __buf.reserve(__n);
+                    }
+                    __buf.push($val);
+                    if __buf.len() >= __n {
+                        *__deadline = ::core::option::Option::None;
+                        ::core::option::Option::Some(::core::mem::take(__buf))
+                    } else {
+                        if __was_empty {
+                            *__deadline = ::core::option::Option::Some(
+                                $crate::__private::now_instant() + *__dur,
+                            );
+                        }
+                        ::core::option::Option::None
+                    }
+                }
+                ::core::option::Option::None => ::core::option::Option::None,
+            }
+        };
+        let ::core::option::Option::Some($val) = __emit_chunk else {
+            break $lbl;
+        };
+        $crate::__xform_internal!(@emit_async $self, $val, $lbl, $flow, $sink, [$($od)* o], [$($sd)* s], $($rest)*);
+    };
+    (
+        @emit_async $self:ident, $val:ident, $lbl:lifetime, $flow:ident, $sink:tt,
         [$($od:tt)*], [$($sd:tt)*], [($($l:literal)?) $s:literal map_async($f:expr)] $($rest:tt)*
     ) => {
         let $val = {
@@ -3164,6 +3287,33 @@ macro_rules! __xform_internal {
         [($($l:literal)?) $s:literal batch($n:expr)] $($rest:tt)*
     ) => {
         ($crate::__xform_internal!(@slot $self.0.state, [$($sd)*])).clear();
+        $crate::__xform_internal!(@flush_async $self, $sink, [$($od)* o], [$($sd)* s], $($rest)*);
+    };
+    (
+        @flush_async $self:ident, $sink:tt, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal chunk_timeout($n:expr, $dur:expr)] $($rest:tt)*
+    ) => {
+        let __taken_buf = {
+            let (__opt_buf, _dur, __deadline) =
+                &mut ($crate::__xform_internal!(@slot $self.0.state, [$($sd)*]));
+            *__deadline = ::core::option::Option::None;
+            __opt_buf.take()
+        };
+        if let ::core::option::Option::Some(__buf) = __taken_buf {
+            if !__buf.is_empty() {
+                let mut __stage_flow = $crate::StepFlow::Continue;
+                '__flush_item: {
+                    let __fval = __buf;
+                    $crate::__xform_internal!(
+                        @emit_async $self, __fval, '__flush_item, __stage_flow, $sink,
+                        [$($od)* o], [$($sd)* s], $($rest)*
+                    );
+                }
+                if ::core::matches!(__stage_flow, $crate::StepFlow::SinkClosed) {
+                    return ::core::result::Result::Ok($crate::StepFlow::SinkClosed);
+                }
+            }
+        }
         $crate::__xform_internal!(@flush_async $self, $sink, [$($od)* o], [$($sd)* s], $($rest)*);
     };
     (
@@ -3279,5 +3429,337 @@ macro_rules! __xform_internal {
         [($($l:literal)?) $s:literal try_filter_map_async($f:expr)] $($rest:tt)*
     ) => {
         $crate::__xform_internal!(@flush_async $self, $sink, [$($od)* o], [$($sd)*], $($rest)*);
+    };
+
+    // `@next_deadline`: computes minimum active deadline across all `chunk_timeout` stages
+    (@next_deadline $self:ident, $min:ident, [$($od:tt)*], [$($sd:tt)*],) => {};
+    (
+        @next_deadline $self:ident, $min:ident, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal chunk_timeout($n:expr, $dur:expr)] $($rest:tt)*
+    ) => {
+        if let ::core::option::Option::Some(__dl) =
+            ($crate::__xform_internal!(@slot $self.0.state, [$($sd)*])).2
+        {
+            $min = match $min {
+                ::core::option::Option::Some(__cur) if __cur <= __dl => {
+                    ::core::option::Option::Some(__cur)
+                }
+                _ => ::core::option::Option::Some(__dl),
+            };
+        }
+        $crate::__xform_internal!(@next_deadline $self, $min, [$($od)* o], [$($sd)* s], $($rest)*);
+    };
+    (
+        @next_deadline $self:ident, $min:ident, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal map($f:expr)] $($rest:tt)*
+    ) => {
+        $crate::__xform_internal!(@next_deadline $self, $min, [$($od)* o], [$($sd)*], $($rest)*);
+    };
+    (
+        @next_deadline $self:ident, $min:ident, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal filter($f:expr)] $($rest:tt)*
+    ) => {
+        $crate::__xform_internal!(@next_deadline $self, $min, [$($od)* o], [$($sd)*], $($rest)*);
+    };
+    (
+        @next_deadline $self:ident, $min:ident, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal filter_map($f:expr)] $($rest:tt)*
+    ) => {
+        $crate::__xform_internal!(@next_deadline $self, $min, [$($od)* o], [$($sd)*], $($rest)*);
+    };
+    (
+        @next_deadline $self:ident, $min:ident, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal inspect($f:expr)] $($rest:tt)*
+    ) => {
+        $crate::__xform_internal!(@next_deadline $self, $min, [$($od)* o], [$($sd)*], $($rest)*);
+    };
+    (
+        @next_deadline $self:ident, $min:ident, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal try_map($f:expr)] $($rest:tt)*
+    ) => {
+        $crate::__xform_internal!(@next_deadline $self, $min, [$($od)* o], [$($sd)*], $($rest)*);
+    };
+    (
+        @next_deadline $self:ident, $min:ident, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal try_filter($f:expr)] $($rest:tt)*
+    ) => {
+        $crate::__xform_internal!(@next_deadline $self, $min, [$($od)* o], [$($sd)*], $($rest)*);
+    };
+    (
+        @next_deadline $self:ident, $min:ident, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal flat_map($f:expr)] $($rest:tt)*
+    ) => {
+        $crate::__xform_internal!(@next_deadline $self, $min, [$($od)* o], [$($sd)* s], $($rest)*);
+    };
+    (
+        @next_deadline $self:ident, $min:ident, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal flatten()] $($rest:tt)*
+    ) => {
+        $crate::__xform_internal!(@next_deadline $self, $min, [$($od)*], [$($sd)* s], $($rest)*);
+    };
+    (
+        @next_deadline $self:ident, $min:ident, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal take($n:expr)] $($rest:tt)*
+    ) => {
+        $crate::__xform_internal!(@next_deadline $self, $min, [$($od)*], [$($sd)* s], $($rest)*);
+    };
+    (
+        @next_deadline $self:ident, $min:ident, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal skip($n:expr)] $($rest:tt)*
+    ) => {
+        $crate::__xform_internal!(@next_deadline $self, $min, [$($od)*], [$($sd)* s], $($rest)*);
+    };
+    (
+        @next_deadline $self:ident, $min:ident, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal take_while($f:expr)] $($rest:tt)*
+    ) => {
+        $crate::__xform_internal!(@next_deadline $self, $min, [$($od)* o], [$($sd)* s], $($rest)*);
+    };
+    (
+        @next_deadline $self:ident, $min:ident, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal skip_while($f:expr)] $($rest:tt)*
+    ) => {
+        $crate::__xform_internal!(@next_deadline $self, $min, [$($od)* o], [$($sd)* s], $($rest)*);
+    };
+    (
+        @next_deadline $self:ident, $min:ident, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal enumerate()] $($rest:tt)*
+    ) => {
+        $crate::__xform_internal!(@next_deadline $self, $min, [$($od)*], [$($sd)* s], $($rest)*);
+    };
+    (
+        @next_deadline $self:ident, $min:ident, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal dedup()] $($rest:tt)*
+    ) => {
+        $crate::__xform_internal!(@next_deadline $self, $min, [$($od)*], [$($sd)* s], $($rest)*);
+    };
+    (
+        @next_deadline $self:ident, $min:ident, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal scan($init:expr, $f:expr)] $($rest:tt)*
+    ) => {
+        $crate::__xform_internal!(@next_deadline $self, $min, [$($od)* o], [$($sd)* s], $($rest)*);
+    };
+    (
+        @next_deadline $self:ident, $min:ident, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal reduce($init:expr, $f:expr)] $($rest:tt)*
+    ) => {
+        $crate::__xform_internal!(@next_deadline $self, $min, [$($od)* o], [$($sd)* s], $($rest)*);
+    };
+    (
+        @next_deadline $self:ident, $min:ident, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal chunk($n:expr)] $($rest:tt)*
+    ) => {
+        $crate::__xform_internal!(@next_deadline $self, $min, [$($od)* o], [$($sd)* s], $($rest)*);
+    };
+    (
+        @next_deadline $self:ident, $min:ident, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal batch($n:expr)] $($rest:tt)*
+    ) => {
+        $crate::__xform_internal!(@next_deadline $self, $min, [$($od)* o], [$($sd)* s], $($rest)*);
+    };
+    (
+        @next_deadline $self:ident, $min:ident, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal map_async($f:expr)] $($rest:tt)*
+    ) => {
+        $crate::__xform_internal!(@next_deadline $self, $min, [$($od)* o], [$($sd)*], $($rest)*);
+    };
+    (
+        @next_deadline $self:ident, $min:ident, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal and_then_async($f:expr)] $($rest:tt)*
+    ) => {
+        $crate::__xform_internal!(@next_deadline $self, $min, [$($od)* o], [$($sd)*], $($rest)*);
+    };
+    (
+        @next_deadline $self:ident, $min:ident, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal filter_map_async($f:expr)] $($rest:tt)*
+    ) => {
+        $crate::__xform_internal!(@next_deadline $self, $min, [$($od)* o], [$($sd)*], $($rest)*);
+    };
+    (
+        @next_deadline $self:ident, $min:ident, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal try_filter_map_async($f:expr)] $($rest:tt)*
+    ) => {
+        $crate::__xform_internal!(@next_deadline $self, $min, [$($od)* o], [$($sd)*], $($rest)*);
+    };
+
+    // `@poll_timeout_async`: flushes expired `chunk_timeout` stages upstream-to-downstream
+    (@poll_timeout_async $self:ident, $now:ident, $sink:tt, [$($od:tt)*], [$($sd:tt)*],) => {};
+    (
+        @poll_timeout_async $self:ident, $now:ident, $sink:tt, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal chunk_timeout($n:expr, $dur:expr)] $($rest:tt)*
+    ) => {
+        let __expired_buf = {
+            let (__opt_buf, _dur, __deadline) =
+                &mut ($crate::__xform_internal!(@slot $self.0.state, [$($sd)*]));
+            if let ::core::option::Option::Some(__dl) = *__deadline {
+                if __dl <= $now {
+                    *__deadline = ::core::option::Option::None;
+                    match __opt_buf.as_mut() {
+                        ::core::option::Option::Some(__buf) if !__buf.is_empty() => {
+                            ::core::option::Option::Some(::core::mem::take(__buf))
+                        }
+                        _ => ::core::option::Option::None,
+                    }
+                } else {
+                    ::core::option::Option::None
+                }
+            } else {
+                ::core::option::Option::None
+            }
+        };
+        if let ::core::option::Option::Some(__buf) = __expired_buf {
+            let mut __stage_flow = $crate::StepFlow::Continue;
+            '__timeout_item: {
+                let __tval = __buf;
+                $crate::__xform_internal!(
+                    @emit_async $self, __tval, '__timeout_item, __stage_flow, $sink,
+                    [$($od)* o], [$($sd)* s], $($rest)*
+                );
+            }
+            match __stage_flow {
+                $crate::StepFlow::Continue => {}
+                $crate::StepFlow::SourceDone => {
+                    return ::core::result::Result::Ok($crate::StepFlow::SourceDone);
+                }
+                $crate::StepFlow::SinkClosed => {
+                    return ::core::result::Result::Ok($crate::StepFlow::SinkClosed);
+                }
+            }
+        }
+        $crate::__xform_internal!(
+            @poll_timeout_async $self, $now, $sink, [$($od)* o], [$($sd)* s], $($rest)*
+        );
+    };
+    (
+        @poll_timeout_async $self:ident, $now:ident, $sink:tt, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal map($f:expr)] $($rest:tt)*
+    ) => {
+        $crate::__xform_internal!(@poll_timeout_async $self, $now, $sink, [$($od)* o], [$($sd)*], $($rest)*);
+    };
+    (
+        @poll_timeout_async $self:ident, $now:ident, $sink:tt, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal filter($f:expr)] $($rest:tt)*
+    ) => {
+        $crate::__xform_internal!(@poll_timeout_async $self, $now, $sink, [$($od)* o], [$($sd)*], $($rest)*);
+    };
+    (
+        @poll_timeout_async $self:ident, $now:ident, $sink:tt, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal filter_map($f:expr)] $($rest:tt)*
+    ) => {
+        $crate::__xform_internal!(@poll_timeout_async $self, $now, $sink, [$($od)* o], [$($sd)*], $($rest)*);
+    };
+    (
+        @poll_timeout_async $self:ident, $now:ident, $sink:tt, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal inspect($f:expr)] $($rest:tt)*
+    ) => {
+        $crate::__xform_internal!(@poll_timeout_async $self, $now, $sink, [$($od)* o], [$($sd)*], $($rest)*);
+    };
+    (
+        @poll_timeout_async $self:ident, $now:ident, $sink:tt, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal try_map($f:expr)] $($rest:tt)*
+    ) => {
+        $crate::__xform_internal!(@poll_timeout_async $self, $now, $sink, [$($od)* o], [$($sd)*], $($rest)*);
+    };
+    (
+        @poll_timeout_async $self:ident, $now:ident, $sink:tt, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal try_filter($f:expr)] $($rest:tt)*
+    ) => {
+        $crate::__xform_internal!(@poll_timeout_async $self, $now, $sink, [$($od)* o], [$($sd)*], $($rest)*);
+    };
+    (
+        @poll_timeout_async $self:ident, $now:ident, $sink:tt, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal flat_map($f:expr)] $($rest:tt)*
+    ) => {
+        $crate::__xform_internal!(@poll_timeout_async $self, $now, $sink, [$($od)* o], [$($sd)* s], $($rest)*);
+    };
+    (
+        @poll_timeout_async $self:ident, $now:ident, $sink:tt, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal flatten()] $($rest:tt)*
+    ) => {
+        $crate::__xform_internal!(@poll_timeout_async $self, $now, $sink, [$($od)*], [$($sd)* s], $($rest)*);
+    };
+    (
+        @poll_timeout_async $self:ident, $now:ident, $sink:tt, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal take($n:expr)] $($rest:tt)*
+    ) => {
+        $crate::__xform_internal!(@poll_timeout_async $self, $now, $sink, [$($od)*], [$($sd)* s], $($rest)*);
+    };
+    (
+        @poll_timeout_async $self:ident, $now:ident, $sink:tt, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal skip($n:expr)] $($rest:tt)*
+    ) => {
+        $crate::__xform_internal!(@poll_timeout_async $self, $now, $sink, [$($od)*], [$($sd)* s], $($rest)*);
+    };
+    (
+        @poll_timeout_async $self:ident, $now:ident, $sink:tt, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal take_while($f:expr)] $($rest:tt)*
+    ) => {
+        $crate::__xform_internal!(@poll_timeout_async $self, $now, $sink, [$($od)* o], [$($sd)* s], $($rest)*);
+    };
+    (
+        @poll_timeout_async $self:ident, $now:ident, $sink:tt, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal skip_while($f:expr)] $($rest:tt)*
+    ) => {
+        $crate::__xform_internal!(@poll_timeout_async $self, $now, $sink, [$($od)* o], [$($sd)* s], $($rest)*);
+    };
+    (
+        @poll_timeout_async $self:ident, $now:ident, $sink:tt, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal enumerate()] $($rest:tt)*
+    ) => {
+        $crate::__xform_internal!(@poll_timeout_async $self, $now, $sink, [$($od)*], [$($sd)* s], $($rest)*);
+    };
+    (
+        @poll_timeout_async $self:ident, $now:ident, $sink:tt, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal dedup()] $($rest:tt)*
+    ) => {
+        $crate::__xform_internal!(@poll_timeout_async $self, $now, $sink, [$($od)*], [$($sd)* s], $($rest)*);
+    };
+    (
+        @poll_timeout_async $self:ident, $now:ident, $sink:tt, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal scan($init:expr, $f:expr)] $($rest:tt)*
+    ) => {
+        $crate::__xform_internal!(@poll_timeout_async $self, $now, $sink, [$($od)* o], [$($sd)* s], $($rest)*);
+    };
+    (
+        @poll_timeout_async $self:ident, $now:ident, $sink:tt, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal reduce($init:expr, $f:expr)] $($rest:tt)*
+    ) => {
+        $crate::__xform_internal!(@poll_timeout_async $self, $now, $sink, [$($od)* o], [$($sd)* s], $($rest)*);
+    };
+    (
+        @poll_timeout_async $self:ident, $now:ident, $sink:tt, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal chunk($n:expr)] $($rest:tt)*
+    ) => {
+        $crate::__xform_internal!(@poll_timeout_async $self, $now, $sink, [$($od)* o], [$($sd)* s], $($rest)*);
+    };
+    (
+        @poll_timeout_async $self:ident, $now:ident, $sink:tt, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal batch($n:expr)] $($rest:tt)*
+    ) => {
+        $crate::__xform_internal!(@poll_timeout_async $self, $now, $sink, [$($od)* o], [$($sd)* s], $($rest)*);
+    };
+    (
+        @poll_timeout_async $self:ident, $now:ident, $sink:tt, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal map_async($f:expr)] $($rest:tt)*
+    ) => {
+        $crate::__xform_internal!(@poll_timeout_async $self, $now, $sink, [$($od)* o], [$($sd)*], $($rest)*);
+    };
+    (
+        @poll_timeout_async $self:ident, $now:ident, $sink:tt, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal and_then_async($f:expr)] $($rest:tt)*
+    ) => {
+        $crate::__xform_internal!(@poll_timeout_async $self, $now, $sink, [$($od)* o], [$($sd)*], $($rest)*);
+    };
+    (
+        @poll_timeout_async $self:ident, $now:ident, $sink:tt, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal filter_map_async($f:expr)] $($rest:tt)*
+    ) => {
+        $crate::__xform_internal!(@poll_timeout_async $self, $now, $sink, [$($od)* o], [$($sd)*], $($rest)*);
+    };
+    (
+        @poll_timeout_async $self:ident, $now:ident, $sink:tt, [$($od:tt)*], [$($sd:tt)*],
+        [($($l:literal)?) $s:literal try_filter_map_async($f:expr)] $($rest:tt)*
+    ) => {
+        $crate::__xform_internal!(@poll_timeout_async $self, $now, $sink, [$($od)* o], [$($sd)*], $($rest)*);
     };
 }

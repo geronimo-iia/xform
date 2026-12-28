@@ -360,6 +360,40 @@ pub trait AsyncTransducer<In>: Sized + Send {
         Then::new(self, next)
     }
 
+    /// Adapts `self` and an upstream [`futures_core::Stream`] into a zero-`unsafe`
+    /// [`SafeAsyncStream`](crate::SafeAsyncStream).
+    ///
+    /// Automatically runs [`flush_async`](Self::flush_async) when `upstream` ends cleanly or an
+    /// internal stage returns [`StepFlow::SourceDone`].
+    #[cfg(feature = "futures")]
+    fn into_stream<St>(
+        self,
+        upstream: St,
+    ) -> crate::stream::SafeAsyncStream<Result<Self::Out, Self::Err>>
+    where
+        Self: 'static,
+        In: Send + 'static,
+        St: futures_core::Stream<Item = In> + Send + 'static,
+    {
+        crate::stream::into_stream(self, upstream)
+    }
+
+    /// Drives `self` between bounded Tokio [`mpsc`](tokio::sync::mpsc) channels under biased
+    /// [`CancellationToken`](tokio_util::sync::CancellationToken) preemption and deadline-driven
+    /// `chunk_timeout` flushing.
+    #[cfg(feature = "tokio")]
+    fn run_channel(
+        self,
+        rx: tokio::sync::mpsc::Receiver<In>,
+        tx: tokio::sync::mpsc::Sender<Result<Self::Out, Self::Err>>,
+        cancel: tokio_util::sync::CancellationToken,
+    ) -> impl Future<Output = crate::channel::StopReason> + Send
+    where
+        In: Send,
+    {
+        crate::channel::run_channel(self, rx, tx, cancel)
+    }
+
     /// Optional earliest timer deadline for time-windowed stages (`chunk_timeout`).
     #[cfg(feature = "std")]
     fn next_deadline(&self) -> Option<std::time::Instant> {
@@ -474,6 +508,26 @@ pub trait AsyncTransducer<In>: Sized + Send {
 pub struct Fused<Ops, State> {
     pub ops: Ops,
     pub state: State,
+}
+
+/// Returns the current monotonic [`std::time::Instant`], aligned with Tokio's virtual clock
+/// when `feature = "tokio"` is active so `tokio::time::pause()` / `advance()` work
+/// deterministically.
+#[cfg(all(feature = "std", feature = "tokio"))]
+#[doc(hidden)]
+#[inline]
+#[must_use]
+pub fn now_instant() -> std::time::Instant {
+    tokio::time::Instant::now().into_std()
+}
+
+/// Returns the current monotonic [`std::time::Instant`].
+#[cfg(all(feature = "std", not(feature = "tokio")))]
+#[doc(hidden)]
+#[inline]
+#[must_use]
+pub fn now_instant() -> std::time::Instant {
+    std::time::Instant::now()
 }
 
 /// Returns a typed `None` sub-iterator slot matching a `flat_map` closure's `IntoIter` type.
@@ -976,6 +1030,42 @@ impl<In, Cur, Err, Ops, State> FusedBuilder<In, Cur, Err, Ops, State> {
         FusedBuilder {
             ops: (self.ops, n),
             state: (self.state, Vec::new()),
+            _marker: PhantomData,
+        }
+    }
+
+    /// Appends a time-windowed `chunk_timeout(n, dur)` stage that flushes partial batches once
+    /// `dur` elapses since the first buffered item, when `n` items accumulate, or on final flush.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `n == 0`.
+    #[cfg(feature = "std")]
+    #[track_caller]
+    #[inline(always)]
+    #[allow(clippy::inline_always)]
+    pub fn chunk_timeout(
+        self,
+        n: usize,
+        dur: std::time::Duration,
+    ) -> FusedBuilder<
+        In,
+        Vec<Cur>,
+        Err,
+        (Ops, usize),
+        (
+            State,
+            (
+                Option<Vec<Cur>>,
+                std::time::Duration,
+                Option<std::time::Instant>,
+            ),
+        ),
+    > {
+        assert!(n > 0, "xform!: chunk_timeout(n, dur) requires n > 0");
+        FusedBuilder {
+            ops: (self.ops, n),
+            state: (self.state, (Some(Vec::new()), dur, None)),
             _marker: PhantomData,
         }
     }

@@ -359,6 +359,7 @@ where
         S: AsyncSink<Self::Out, Err = Self::Err>,
     {
         async move {
+            let mut source_done = self.first_done || self.second_done;
             if !self.first_done && !self.second_done {
                 let mut mid_sink = ThenAsyncSink {
                     second: &mut self.second,
@@ -373,6 +374,7 @@ where
                     StepFlow::Continue => {
                         if matches!(first_flow, StepFlow::SourceDone) {
                             self.first_done = true;
+                            source_done = true;
                         }
                         if matches!(first_flow, StepFlow::SinkClosed) {
                             return Ok(StepFlow::SinkClosed);
@@ -380,13 +382,28 @@ where
                     }
                     StepFlow::SourceDone => {
                         self.second_done = true;
+                        source_done = true;
                     }
                     StepFlow::SinkClosed => {
                         return Ok(StepFlow::SinkClosed);
                     }
                 }
             }
-            self.second.__poll_timeout_sink_async(now, sink).await
+            let second_flow = self.second.__poll_timeout_sink_async(now, sink).await?;
+            match second_flow {
+                StepFlow::SinkClosed => Ok(StepFlow::SinkClosed),
+                StepFlow::SourceDone => {
+                    self.second_done = true;
+                    Ok(StepFlow::SourceDone)
+                }
+                StepFlow::Continue => {
+                    if source_done {
+                        Ok(StepFlow::SourceDone)
+                    } else {
+                        Ok(StepFlow::Continue)
+                    }
+                }
+            }
         }
     }
 }

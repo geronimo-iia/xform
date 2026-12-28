@@ -12,25 +12,31 @@ extern crate alloc;
 #[cfg(feature = "std")]
 extern crate std;
 
-// Silence `cargo::unused_dependencies` warnings for optional dependencies wired in Phases 3–4.
-#[cfg(feature = "futures")]
-use futures_core as _;
+// Silence `cargo::unused_dependencies` warnings for optional dependencies wired in Phase 4.
 #[cfg(feature = "tracing")]
 use tracing as _;
-#[cfg(feature = "tokio")]
-use {tokio as _, tokio_util as _};
 
+#[cfg(feature = "tokio")]
+pub mod channel;
 pub mod compose;
 mod macros;
+#[cfg(feature = "futures")]
+pub mod stream;
 pub mod traits;
 
+#[cfg(feature = "tokio")]
+pub use channel::StopReason;
 pub use compose::Then;
+#[cfg(feature = "futures")]
+pub use stream::SafeAsyncStream;
 pub use traits::{AsyncTransducer, StepFlow, SyncTransducer};
 
 /// Internal macro runtime and type-inference witnesses. Not part of the public semver surface.
 #[doc(hidden)]
 pub mod __private {
     pub use crate::compose::{Piped, Then};
+    #[cfg(feature = "std")]
+    pub use crate::traits::now_instant;
     pub use crate::traits::{
         AsyncSink, FnSink, Fused, FusedBuilder, RevInto, bind_async, bind_piped_async,
         bind_piped_sync, bind_sync, chain_next_async, chain_next_sync, chain_sub_async,
