@@ -20,6 +20,7 @@ xform = { version = "0.2", default-features = false, features = ["alloc", "bt"] 
 | `tokio` | no | `std`, `futures` | `run_channel`, `CancellationToken`, async BT timers and parallel composites |
 | `serde` | no | `alloc` | `Serialize` / `Deserialize` on descriptors, `StepFlow`, `BtStatus`, `Tick` |
 | `tracing` | no | `alloc` | `tracing::trace!` on labeled stages/nodes and `tracing::debug!` on fallible errors |
+| `all` | no | all above | Enables every optional feature (`std`, `bt`, `futures`, `tokio`, `serde`, `tracing`) |
 
 ## Example
 

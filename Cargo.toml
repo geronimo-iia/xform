@@ -19,6 +19,7 @@ futures = ["std", "dep:futures-core"]
 tokio = ["std", "futures", "dep:tokio", "dep:tokio-util"]
 serde = ["alloc", "dep:serde"]
 tracing = ["alloc", "dep:tracing"]
+all = ["std", "bt", "futures", "tokio", "serde", "tracing"]
 
 [dependencies]
 futures-core = { version = "0.3", default-features = false, optional = true }

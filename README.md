@@ -178,6 +178,7 @@ Full primitive reference: [Behavior Trees Guide](docs/guides/08-behavior-trees.m
 | `tokio` | off | `std`, `futures` | Bounded `run_channel`, `StopReason`, biased `CancellationToken`, Tokio clock alignment, and async BT timers/parallel composites |
 | `serde` | off | `alloc` | `Serialize` / `Deserialize` for `PipelineDescriptor`, `StageDescriptor`, `StageKind`, `StepFlow`, `StopReason`, `BtStatus`, `Tick` |
 | `tracing` | off | `alloc` | `tracing::trace!` on explicitly `["labeled"]` stages/nodes and `tracing::debug!` on fallible errors |
+| `all` | off | all above | Convenience feature enabling every optional feature (prefer granular features in downstream libraries) |
 
 For `#![no_std]` + `alloc` builds:
 

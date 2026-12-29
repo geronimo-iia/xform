@@ -86,4 +86,7 @@ xform = { version = "0.2", default-features = false, features = ["alloc"] }
 
 # With serde + tracing
 xform = { version = "0.2", features = ["serde", "tracing"] }
+
+# Everything enabled (for applications; prefer granular features in libraries)
+xform = { version = "0.2", features = ["all"] }
 ```

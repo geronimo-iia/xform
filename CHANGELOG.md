@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Optional Behavior Trees (`bt` feature): `BtStatus`, `Tick<B>`, `bt!`, and `define_btree!` compiling trees into flat `Fused` transducers implementing `SyncTransducer`, `AsyncTransducer`, and `Describe`
 - Behavior tree leaves (`condition`, `action`, `try_action`, `action_async`, `try_action_async`, `sub`, `sub_async`), composites (`sequence`, `sequence_mem`, `sequence_threshold`, `fallback`/`selector`, `fallback_mem`, `random_fallback`, `decision`, `guard`, `switch`), decorators/loops (`invert`, `force_success`, `force_failure`, `run_once`, `cooldown`, `retry`, `retry_ticks`, `retry_until_success`, `retry_until_failure`, `repeat_n`, `repeat_while`, `repeat_until`, `do_while`), and Tokio async nodes (`delay_async`, snapshot-rollback `timeout`, `parallel_race`, lock-free `parallel_join`)
 - Automatic `Describe` (`PipelineDescriptor`, `StageDescriptor`, `StageKind`) with `to_tree_string()`, `to_mermaid()`, optional `serde` serialization, and optional `tracing` hooks on labeled stages/nodes and fallible errors
+- Convenience `all` feature flag enabling `std`, `bt`, `futures`, `tokio`, `serde`, and `tracing`
 - User guides in `docs/guides/` (including Behavior Trees), macro compiler internals in `docs/macros/`, runnable examples `01_sync_push_pull` through `07_futures_stream`, and Criterion benchmarks (`benches/fusion_bench.rs`)
 
 ### Changed

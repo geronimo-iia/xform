@@ -45,10 +45,12 @@
 |---------|---------|-------------|
 | `std` | on | Standard library support (`chunk_timeout` / `Instant` deadlines), implies `alloc` |
 | `alloc` | via `std` | `#![no_std]` + `alloc` core support |
+| `bt` | off | Compile-time fused behavior trees (`bt!`, `define_btree!`, `BtStatus`, `Tick`, implies `alloc`) |
 | `futures` | off | `SafeAsyncStream` and `into_stream` (`futures-core`, implies `std`) |
-| `tokio` | off | `run_channel` and `StopReason` (`tokio`, `tokio-util`, implies `futures`) |
-| `serde` | off | `Serialize`/`Deserialize` on `PipelineDescriptor`, `StageDescriptor`, and `StageKind` |
-| `tracing` | off | `trace_stage_enter` / `trace_stage_error` hooks for labeled stages and fallible errors |
+| `tokio` | off | `run_channel`, `StopReason`, and async BT timers/parallel composites (`tokio`, `tokio-util`, implies `futures`) |
+| `serde` | off | `Serialize`/`Deserialize` on `PipelineDescriptor`, `StageDescriptor`, `StageKind`, `BtStatus`, `Tick` |
+| `tracing` | off | `trace_stage_enter` / `trace_stage_error` hooks for labeled stages/nodes and fallible errors |
+| `all` | off | Convenience feature enabling `std`, `bt`, `futures`, `tokio`, `serde`, and `tracing` |
 
 ## Build, Test & Lint
 
