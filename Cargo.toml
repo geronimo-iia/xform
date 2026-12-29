@@ -10,6 +10,9 @@ documentation = "https://docs.rs/xform"
 keywords = ["transducer", "monad", "stream", "pipeline", "no-std"]
 categories = ["algorithms", "asynchronous", "concurrency", "data-structures", "no-std"]
 
+[package.metadata.docs.rs]
+all-features = true
+
 [features]
 default = ["std"]
 alloc = []

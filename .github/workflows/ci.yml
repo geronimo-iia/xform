@@ -54,6 +54,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Check no_std and feature combinations
+        run: |
+          cargo check --no-default-features --features alloc
+          cargo check --no-default-features --features "alloc bt"
+          cargo check --no-default-features --features all
       - name: Build
         run: cargo build
       - name: Test
