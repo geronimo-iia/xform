@@ -1,0 +1,47 @@
+error[E0277]: the trait bound `NotClone: Clone` is not satisfied
+  --> tests/compile_fail_bt_tokio/timeout_non_clone.rs:8:17
+   |
+ 8 |       let _tree = bt!(NotClone {
+   |  _________________^
+ 9 | |         timeout(Duration::from_millis(10), action(|s| {
+10 | |             s.0 += 1;
+11 | |             BtStatus::Success
+12 | |         }))
+13 | |     });
+   | |______^ the trait `Clone` is not implemented for `NotClone`
+   |
+help: the trait `AsyncTransducer<__Bb>` is conditionally implemented for `__Bt<__Bb, __Err, (Duration, (__F0, ())), ()>`
+  --> tests/compile_fail_bt_tokio/timeout_non_clone.rs:8:17
+   |
+ 8 |       let _tree = bt!(NotClone {
+   |  _________________^
+ 9 | |         timeout(Duration::from_millis(10), action(|s| {
+10 | |             s.0 += 1;
+11 | |             BtStatus::Success
+12 | |         }))
+13 | |     });
+   | |______^ unsatisfied requirement introduced here: `NotClone: Clone`
+note: required for `__Bt<NotClone, !, (Duration, ({closure@$DIR/tests/compile_fail_bt_tokio/timeout_non_clone.rs:9:51: 9:54}, ())), ()>` to implement `AsyncTransducer<NotClone>`
+  --> tests/compile_fail_bt_tokio/timeout_non_clone.rs:8:17
+   |
+ 8 |       let _tree = bt!(NotClone {
+   |  _________________^
+ 9 | |         timeout(Duration::from_millis(10), action(|s| {
+10 | |             s.0 += 1;
+11 | |             BtStatus::Success
+12 | |         }))
+13 | |     });
+   | |______^ unsatisfied trait bound introduced here
+note: required by a bound in `xform::bt::make_bt_async`
+  --> src/bt/builder.rs
+   |
+   | pub fn make_bt_async<B, Err, Ops, State, T>(
+...
+   |     T: AsyncTransducer<B, Out = Tick<B>, Err = Err>,
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `make_bt_async`
+   = note: this error originates in the macro `$crate::__bt_internal` which comes from the expansion of the macro `bt` (in Nightly builds, run with -Z macro-backtrace for more info)
+help: consider annotating `NotClone` with `#[derive(Clone)]`
+   |
+ 5 + #[derive(Clone)]
+ 6 | struct NotClone(u32);
+   |

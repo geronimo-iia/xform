@@ -1,0 +1,18 @@
+error[E0599]: no method named `collect_sync` found for struct `__Bt<__Bb, __Err, __Ops, __State>` in the current scope
+ --> tests/compile_fail_bt/async_only_sync_method.rs:8:18
+  |
+5 |       let tree = bt!(u32 {
+  |  ________________-
+6 | |         action_async(|x| async move { (x + 1, BtStatus::Success) })
+7 | |     });
+  | |______- method `collect_sync` not found for this struct
+8 |       let _ = tree.collect_sync([1, 2]);
+  |                    ^^^^^^^^^^^^
+  |
+  = help: items from traits can only be used if the trait is implemented and in scope
+  = note: the following trait defines an item `collect_sync`, perhaps you need to implement it:
+          candidate #1: `SyncTransducer`
+help: there is a method `collect_async` with a similar name
+  |
+8 |     let _ = tree.collect_async([1, 2]);
+  |                          +

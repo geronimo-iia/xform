@@ -1,125 +1,84 @@
-#![cfg_attr(not(feature = "std"), no_std)]
-#![deny(missing_docs)]
-//! Composable transformation primitives.
+//! Compile-time loop-fused monadic transducers for push and pull pipelines in pure safe Rust.
 //!
-//! Three paradigms, one protocol:
-//! - **Transducer** — composable step functions (Rich Hickey, 2014), lifted to Rust ownership
-//! - **Monadic composition** — `UnitResult<S, O>` monad with `and_then`/`map`/`or_else`
-//! - **Observable unification** — Rx operators as transducers; driver abstracts push/pull/async
-//! - **Behavior tree unification** — BT tick protocol as transducer step; composite nodes as meta-transducers
+//! `xform` compiles a single declarative pipeline definition ([`xform!`] or
+//! [`define_transducer!`]) into a flat, zero-allocation state machine that drives all four
+//! execution quadrants under `#![no_std]` + `alloc` and `#![forbid(unsafe_code)]`:
 //!
-//! # Feature Flags
+//! - **Sync Pull:** [`SyncTransducer::into_iter_sync`] (`Iterator`) and
+//!   [`SyncTransducer::drive_sync`] / [`SyncTransducer::collect_sync`]
+//! - **Sync Push:** [`SyncTransducer::push_sync`] + [`SyncTransducer::flush_sync`]
+//! - **Async Pull (`futures`):** [`AsyncTransducer::into_stream`] ([`SafeAsyncStream`])
+//! - **Async Push (`tokio`):** [`AsyncTransducer::push_async`] +
+//!   [`AsyncTransducer::flush_async`] and [`AsyncTransducer::run_channel`]
+//! - **Introspection:** automatic [`Describe`] with [`PipelineDescriptor::to_mermaid`] and
+//!   [`PipelineDescriptor::to_tree_string`]
 //!
-//! - `std` *(default)* — enables standard library support (`StdClock`, `Cooldown::new`) and implies `alloc`
-//! - `alloc` — enables `#![no_std]` + `alloc` core support
-//! - `channel` — `ChannelDriver<A>` and `BoundedChannelDriver<A>` backed by `std::sync::mpsc` (implies `std`)
-//! - `async` — `TokioChannelDriver<A>`, `BoundedTokioChannelDriver<A>`, `StreamDriver<S>`, and
-//!   async-notifying `CancellationToken::cancelled()` (implies `std`)
-//! - `async-nodes` — `AsyncNode` trait, async composites (`AsyncSequence`, `AsyncSelector`,
-//!   `AsyncParallel`, `ConcurrentAsyncParallel`, `ConcurrentAsyncRace`), and async decorators
-//!   (`SyncToAsync`, `AsyncInverter`, `AsyncForceSuccess`, `AsyncForceFailure`, `AsyncRepeat`,
-//!   `AsyncRetry`, `AsyncNodeMapState`, `AsyncIfThenElse`, `Cooldown`; plus `AsyncTimeout` when
-//!   `async` is also enabled). Works in `#![no_std]` + `alloc`.
-//! - `describe` — unified `Describe`, `Descriptor`, `NodeKind`, `Named<T>`, `NodeExt::named`,
-//!   `TransducerExt::named`, `Descriptor::to_mermaid`, and `Descriptor::to_tree_string` (implies `alloc`)
-//! - `serde` — `Serialize`/`Deserialize` on `Descriptor` and `NodeKind` (implies `describe`)
-//! - `schema` — `Descriptor::params_schema` via `schemars` + `serde_json` (implies `serde`)
-//! - `derive` — `#[derive(Describe)]` proc-macro re-exported from `xform-derive` (implies `describe`)
-//! - `tracing` — `Traced<N>`, `AsyncTraced<N>` (with `async-nodes`), and `TracedReducer<R>` instrumentation
+//! # Quick Start
+//!
+//! ```
+//! use xform::{Describe, SyncTransducer, xform};
+//!
+//! let pipe = xform!(u32 {
+//!     ["expand"] flat_map(|n| [n, n * 10]) =>
+//!     ["even"]   filter(|x| *x % 2 == 0) =>
+//!     ["window"] chunk(2) =>
+//!     ["sum"]    map(|c| c.into_iter().sum::<u32>()) =>
+//! });
+//!
+//! assert_eq!(pipe.describe().stages.len(), 4);
+//! assert_eq!(pipe.collect_sync([1, 2, 3]).unwrap(), vec![12, 50]);
+//! ```
 
-#[cfg(not(feature = "alloc"))]
-compile_error!("xform requires either the `std` or `alloc` feature to be enabled");
+#![no_std]
+#![warn(missing_docs)]
 
-#[cfg(feature = "alloc")]
 extern crate alloc;
 
-#[cfg(feature = "async-nodes")]
-pub mod async_composite;
-#[cfg(feature = "async-nodes")]
-pub mod async_decorator;
-#[cfg(feature = "async-nodes")]
-pub mod async_node;
-pub mod bridge;
-pub mod composite;
-pub mod decorator;
-#[cfg(feature = "describe")]
-pub mod describe;
-pub mod driver;
-pub mod error;
-mod macros;
-pub mod node;
-pub mod prelude;
-pub mod reactive;
-pub mod reducer;
-pub mod scheduler;
-pub mod sink;
-#[cfg(feature = "tracing")]
-pub mod trace;
-pub mod transducer;
-pub mod unit_result;
-
-#[cfg(feature = "async-nodes")]
-pub use async_composite::{
-    AsyncParallel, AsyncSelector, AsyncSequence, ConcurrentAsyncParallel, ConcurrentAsyncRace,
-};
-#[cfg(all(feature = "async-nodes", feature = "async"))]
-pub use async_decorator::AsyncTimeout;
-#[cfg(feature = "async-nodes")]
-pub use async_decorator::{
-    AsyncForceFailure, AsyncForceSuccess, AsyncIfThenElse, AsyncInverter, AsyncNodeMapState,
-    AsyncRepeat, AsyncRetry, SyncToAsync,
-};
-pub use bridge::{BtDrivePolicy, BtReactive, BtReducer, UnitStep};
-pub use composite::{Parallel, ReactiveSelector, ReactiveSequence, Selector, Sequence, Switch};
 #[cfg(feature = "std")]
-pub use decorator::StdClock;
-pub use decorator::{
-    Clock, Cooldown, ForceFailure, ForceSuccess, Guard, IfThenElse, Inverter, NodeMapState, Repeat,
-    RepeatUntil, RepeatWhile, Retry,
-};
-#[cfg(feature = "describe")]
-pub use describe::{Describe, Descriptor, Named, NodeKind};
-pub use error::XformError;
-#[cfg(feature = "describe")]
-pub use node::NodeExt;
-pub use node::{
-    Action, AlwaysFail, AlwaysSucceed, Condition, DynNode, Node, Outcome, ParallelPolicy, Wait,
-    action, condition,
-};
-#[cfg(feature = "async")]
-pub use reactive::async_reactive_transduce;
-pub use reactive::{
-    Debounce, DefaultErrorHandler, OnError, Reaction, ReactiveStep, Throttle, TimedInput,
-    TransducerReactive, reactive_transduce,
-};
-pub use reducer::{Reducer, Step, transduce};
-pub use scheduler::{SchedulerHandle, SimpleScheduler, YieldToken};
-pub use sink::{Collect, Count, First, Fold, ForEach, Last};
-#[cfg(all(feature = "tracing", feature = "async-nodes"))]
-pub use trace::AsyncTraced;
-#[cfg(feature = "tracing")]
-pub use trace::{Traced, TracedReducer};
-pub use transducer::{
-    Chunk, Compose, Dedupe, DedupeBy, Enumerate, Filter, FilterMap, FlatMap, Inspect, Map,
-    PartitionReducer, Scan, Skip, SkipWhile, Take, TakeWhile, Transducer, TransducerExt, Window,
-    ZipReducer, compose,
-};
-pub use unit_result::{UnitError, UnitResult};
-#[cfg(feature = "derive")]
-pub use xform_derive::Describe;
+extern crate std;
 
-#[cfg(all(doctest, feature = "async-nodes", feature = "async"))]
-#[doc = include_str!("../README.md")]
-mod readme_doctests {}
+#[cfg(feature = "bt")]
+pub mod bt;
+#[cfg(feature = "tokio")]
+pub mod channel;
+pub mod compose;
+pub mod describe;
+mod macros;
+#[cfg(feature = "futures")]
+pub mod stream;
+pub mod traits;
 
+#[cfg(feature = "bt")]
+pub use bt::{BtStatus, Tick};
+#[cfg(feature = "tokio")]
+pub use channel::StopReason;
+pub use compose::Then;
+pub use describe::{Describe, PipelineDescriptor, StageDescriptor, StageKind};
+#[cfg(feature = "futures")]
+pub use stream::SafeAsyncStream;
+pub use traits::{AsyncTransducer, StepFlow, SyncTransducer};
+
+/// Internal macro runtime and type-inference witnesses. Not part of the public semver surface.
 #[doc(hidden)]
 pub mod __private {
-    pub use alloc::boxed::Box;
-    pub use alloc::vec;
+    #[cfg(feature = "bt")]
+    pub use crate::bt::{BtBuilder, make_bt_async, make_bt_sync};
+    #[cfg(all(feature = "bt", feature = "tokio"))]
+    pub use crate::bt::{bt_race_2, bt_sleep, bt_tick_async, bt_timeout};
+    pub use crate::compose::{Piped, Then};
+    pub use crate::describe::{trace_stage_enter, trace_stage_error};
+    #[cfg(feature = "std")]
+    pub use crate::traits::now_instant;
+    pub use crate::traits::{
+        AsyncSink, FnSink, Fused, FusedBuilder, RevInto, bind_async, bind_piped_async,
+        bind_piped_sync, bind_sync, chain_next_async, chain_next_sync, chain_sub_async,
+        chain_sub_sync, check_and_then_async, check_filter, check_filter_map,
+        check_filter_map_async, check_flat_map, check_inspect, check_map, check_map_async,
+        check_reduce, check_scan, check_skip_while, check_take_while, check_try_filter,
+        check_try_filter_map_async, check_try_map, make_async, make_async_from_marker, make_sync,
+        make_sync_from_marker, none_iter_for,
+    };
+    pub use alloc::borrow::Cow;
+    pub use alloc::format;
     pub use alloc::vec::Vec;
-
-    #[cfg(feature = "schema")]
-    pub fn schema_for_type<T: schemars::JsonSchema>() -> serde_json::Value {
-        crate::describe::schema_for_type::<T>()
-    }
 }

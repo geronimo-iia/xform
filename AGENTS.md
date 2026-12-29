@@ -11,59 +11,46 @@
 
 ## Project & Architecture
 
-`xform` is a composable transformation primitives library in pure Rust (`#![no_std]` + `alloc` core, zero default external dependencies). It brings a Mealy / Monadic-Stream-Function unification of three paradigms to Rust's move-semantic owned-state model:
+`xform` is a compile-time loop-fusing monadic transducer library in pure safe Rust (`#![no_std]` + `alloc`, `#![forbid(unsafe_code)]`, zero default external dependencies). Declarative pipelines (`xform!` and `define_transducer!`) compile via a pure `macro_rules!` stage-IR compiler into flat, zero-allocation state machines driving all four execution quadrants:
 
-- **Transducer** — composable GAT-based step functions (`Compose`/`.then()`) independent of collection type or runtime
-- **Monadic composition** — concrete `UnitResult<S, O, E = UnitError>` with `and_then` / `map` / `or_else` / `or_else_err`, bridged to all protocols via `UnitStep`
-- **Observable unification** — Rx operators as transducers (`TransducerReactive`, `TimedInput`, `Debounce`, `Throttle`); `Driver` separates pull/channel/async/`Stream`/multicast/cancellation from transformation logic
-- **Behavior tree unification** — owned-state `Node<Stimulus>` with `Outcome<S>` (`Running`/`Success`/`Failure`/`Interrupted`), reactive preemption, `BtReducer`, and native RPITIT `AsyncNode` parity
+- **Sync Pull:** `SyncTransducer::into_iter_sync`, `drive_sync`, `collect_sync`
+- **Sync Push:** `SyncTransducer::push_sync` + `flush_sync`
+- **Async Pull (`futures`):** `AsyncTransducer::into_stream` (`SafeAsyncStream`)
+- **Async Push (`tokio`):** `AsyncTransducer::push_async` + `flush_async`, `run_channel`
+- **Introspection:** automatic `Describe` (`PipelineDescriptor`, `StageDescriptor`, `StageKind`) with `to_mermaid()` and `to_tree_string()`
 
 ### Design Principles
 
-- **Protocol Unification:** `Outcome<S>` extends `Step<S>` with `Failure` and `Interrupted`. `BtReducer`, `BtReactive`, `Filter::into_condition`, `TransducerReactive`, and `UnitStep` connect all protocols mechanically at the Rust type level.
-- **Owned State Threading:** Every node receives its state as an owned value and returns a new owned state. No blackboard, no `HashMap`, no string keys.
-- **Zero-Cost Composition:** GAT-based typed composition (`Transducer`, `Compose`, decorators) with monomorphisation by default. Dynamic dispatch (`DynNode`, `DynAsyncNode`) is opt-in for heterogeneous composites.
-- **No Framework Coupling:** ECS-agnostic, runtime-agnostic, `#![no_std]` + `alloc` core.
+- **Zero-Allocation Loop Fusion:** `xform!` compiles non-`pipe` runs into a single flat `__Xform<__In, __Err, __Ops, __State>` storing right-nested closures and hoisted stage state inside `Fused<Ops, State>`. Stateless pipelines are ZSTs (`size_of_val == 0`).
+- **Stage IR Unification:** Operator metadata (`ops_meta.rs`) and per-item evaluators (`ops_eval.rs`) are defined once; sync push, async push, and pull iterators share them through orthogonal `StepKind`, `FlushKind`, and `TimerKind` tags.
+- **Left-to-Right Inference:** `FusedBuilder` method chaining gives closures concrete parameter types at every stage, then reverses tuples at compile time via `RevInto`.
+- **Hygiene & Portability:** All macro output uses root-qualified paths (`#![no_implicit_prelude]`-safe), `#![no_std]` + `alloc` core, and `#![forbid(unsafe_code)]`.
 
 ## Module Structure
 
-| Module / Crate | Role |
+| Module | Role |
 |---|---|
-| `reducer` | Core `Reducer` trait, `Step` enum, `transduce` function |
-| `transducer` | `Transducer` / `TransducerExt`, `Compose`, plus `stateless`, `stateful`, `terminating`, and `fanout` submodules (`Map`, `Filter`, `FilterMap`, `Inspect`, `FlatMap`, `Scan`, `Chunk`, `Window`, `Dedupe`, `DedupeBy`, `Skip`, `SkipWhile`, `Enumerate`, `Take`, `TakeWhile`, `ZipReducer`, `PartitionReducer`; all re-exported at `transducer::*`) |
-| `sink` | Built-in terminal reducers: `Collect`, `Fold`, `Count`, `First`, `Last`, `ForEach` |
-| `unit_result` | `UnitResult<S, O, E = UnitError>` and `UnitError` |
-| `bridge` | Cross-paradigm bridges: `BtReducer`, `BtDrivePolicy`, `BtReactive`, `Filter::into_condition`/`Condition::into_filter`, `UnitStep` |
-| `node` | `Node`, `NodeExt`, `Outcome`, `ParallelPolicy`, `DynNode`, state-polymorphic leaves (`Condition`, `Action`, `AlwaysSucceed`, `AlwaysFail`, `Wait`) |
-| `composite` | `sequence`, `selector`, `parallel`, and `switch` submodules (`Sequence`, `ReactiveSequence`, `Selector`, `ReactiveSelector`, `Parallel`, `BTreeMap`-backed `Switch`; all re-exported at `composite::*`) |
-| `decorator` | `outcome`, `loops`, `branching`, and `cooldown` submodules (`Inverter`, `ForceSuccess`, `ForceFailure`, `Repeat`, `Retry`, `RepeatWhile`, `RepeatUntil`, `IfThenElse`, `Guard`, `NodeMapState`, `Clock`, `StdClock`, `Cooldown`; all re-exported at `decorator::*`) |
-| `reactive` | `Reaction`, `ReactiveStep`, `reactive_transduce`, `async_reactive_transduce`, `TransducerReactive`, `TimedInput`, `Debounce`, `Throttle` |
-| `driver` | `Driver`, `DriverExt`, `IterDriver`, `BatchDriver`, `MulticastDriver`/`MulticastPolicy`, hierarchical `CancellationToken`, `ChannelDriver`/`BoundedChannelDriver`, `TokioChannelDriver`/`BoundedTokioChannelDriver`, `StreamDriver` |
-| `async_node` | Native RPITIT `AsyncNode` trait and object-safe `DynAsyncNode` (`async-nodes`) |
-| `async_composite` | `sequence`, `selector`, and `parallel` submodules (`AsyncSequence`, `AsyncSelector`, `AsyncParallel`, `ConcurrentAsyncParallel`, `ConcurrentAsyncRace`; all re-exported at `async_composite::*`, feature `async-nodes`) |
-| `async_decorator` | `SyncToAsync` plus `outcome`, `loops`, and `control` submodules (`AsyncInverter`, `AsyncForceSuccess`, `AsyncForceFailure`, `AsyncRepeat`, `AsyncRetry`, `AsyncNodeMapState`, `AsyncIfThenElse`, `AsyncTimeout`; all re-exported at `async_decorator::*`, features `async-nodes` + `async`) |
-| `describe` | Unified `Describe`, `Descriptor`, `NodeKind`, `Named<T>`, `to_tree_string()`, `to_mermaid()` (`describe`, `serde`, `schema`) |
-| `trace` | `Traced<N>`, `AsyncTraced<N>`, `TracedReducer<R>` (`tracing`) |
-| `scheduler` | `SimpleScheduler`, `YieldToken`, `SchedulerHandle` |
-| `error` | `#![no_std]` `XformError` (`core::error::Error`) |
-| `macros` | `sequence!`, `reactive_sequence!`, `selector!`, `reactive_selector!`, `parallel!` |
-| `prelude` | Convenience re-export module |
-| `xform-derive` | Workspace proc-macro crate providing `#[derive(Describe)]` (`derive`) |
+| `src/lib.rs` | Crate root, public re-exports, and `#[doc(hidden)] pub mod __private` macro runtime helpers |
+| `src/traits/` | `SyncTransducer`, `AsyncTransducer`, `AsyncSink`, `StepFlow`, `Fused`, `RevInto`, `FusedBuilder`, and `bind` helpers |
+| `src/compose/` | `Then` (sequential composition) and `Piped` (`pipe` / `pipe_async` metadata wrapper) |
+| `src/describe.rs` | `Describe`, `PipelineDescriptor`, `StageDescriptor`, `StageKind`, ASCII/Mermaid renderers, and `tracing` hooks |
+| `src/stream.rs` | `SafeAsyncStream` and `into_stream` adapter (`futures`) |
+| `src/channel.rs` | `StopReason` and `run_channel` bounded Tokio actor driver (`tokio`) |
+| `src/macros.rs` | Public `xform!`, 4-way unrolled `__xform_nested_ty!`/`__xform_slot!`, `__Xform` + `SyncTransducer` shell, generic `@build_chain` |
+| `src/macros/` | Stage-IR compiler submodules: `define.rs`, `frontend.rs`, `analyze.rs`, `ops_meta.rs`, `ops_eval.rs`, `push.rs`, `async_impl.rs`, `pull.rs`, `describe.rs` |
 
 ## Feature Flags
 
 | Feature | Default | Description |
 |---------|---------|-------------|
-| `std` | on | Standard library support (`StdClock`, `Cooldown::new`), implies `alloc` |
+| `std` | on | Standard library support (`chunk_timeout` / `Instant` deadlines), implies `alloc` |
 | `alloc` | via `std` | `#![no_std]` + `alloc` core support |
-| `channel` | off | `ChannelDriver<A>` and `BoundedChannelDriver<A>` (`std::sync::mpsc`) |
-| `async` | off | `TokioChannelDriver`, `BoundedTokioChannelDriver`, `StreamDriver`, `async_reactive_transduce`, async-notifying `CancellationToken` |
-| `async-nodes` | off | RPITIT `AsyncNode`, async composites & decorators (`AsyncTimeout` also requires `async`) |
-| `describe` | off | `Describe`, `Descriptor`, `NodeKind`, `Named<T>`, tree & Mermaid renderers |
-| `serde` | off | `Serialize`/`Deserialize` on `Descriptor` & `NodeKind` (implies `describe`) |
-| `schema` | off | `Descriptor::params_schema` via `schemars` + `serde_json` (implies `serde`) |
-| `derive` | off | `#[derive(Describe)]` from `xform-derive` (implies `describe`) |
-| `tracing` | off | `Traced<N>`, `AsyncTraced<N>`, `TracedReducer<R>` |
+| `bt` | off | Compile-time fused behavior trees (`bt!`, `define_btree!`, `BtStatus`, `Tick`, implies `alloc`) |
+| `futures` | off | `SafeAsyncStream` and `into_stream` (`futures-core`, implies `std`) |
+| `tokio` | off | `run_channel`, `StopReason`, and async BT timers/parallel composites (`tokio`, `tokio-util`, implies `futures`) |
+| `serde` | off | `Serialize`/`Deserialize` on `PipelineDescriptor`, `StageDescriptor`, `StageKind`, `BtStatus`, `Tick` |
+| `tracing` | off | `trace_stage_enter` / `trace_stage_error` hooks for labeled stages/nodes and fallible errors |
+| `all` | off | Convenience feature enabling `std`, `bt`, `futures`, `tokio`, `serde`, and `tracing` |
 
 ## Build, Test & Lint
 
@@ -82,14 +69,11 @@ cargo test --doc --all-features
 
 - **Rust:** 2024 edition, MSRV `1.100`.
 - **Linting:** `clippy::pedantic` — resolve all warnings.
-- **Errors:** `#![no_std]` `core::error::Error` enums (`XformError`, `UnitError`).
+- **Safety:** `#![forbid(unsafe_code)]`.
 - **Comments:** Keep comments minimal — explain *why*, not *what*.
 - **Commits:** Conventional commits, single line, no body (`type(scope): short description`).
 
 ## Documentation
 
-- **[docs/transducer.md](docs/transducer.md)** — Core primitive, `Compose`/`.then()`, transducers, sinks, `PartitionReducer`.
-- **[docs/monadic-structure.md](docs/monadic-structure.md)** — `UnitResult<S, O, E>`, exact monad-law scope, `UnitStep` bridges, `SimpleScheduler`.
-- **[docs/observable.md](docs/observable.md)** — `TransducerReactive`, `TimedInput` (`Debounce`/`Throttle`), async drivers, `StreamDriver`, hierarchical cancellation.
-- **[docs/behavior-tree.md](docs/behavior-tree.md)** — BT tick protocol, reactive composites, decorators, `Switch`, `BtReducer`, RPITIT `AsyncNode`.
-- **[docs/introspection.md](docs/introspection.md)** — `Describe`, `Descriptor`, `Named`, ASCII/Mermaid rendering, `schemars`, `#[derive(Describe)]`, `tracing`.
+- **[docs/guides/README.md](docs/guides/README.md)** — User guides (getting started, execution modes, operators, async, composition, errors, `no_std`).
+- **[docs/macros/README.md](docs/macros/README.md)** — Macro compiler architecture, stage IR, codegen engines, `macro_rules!` patterns, and adding an operator.
