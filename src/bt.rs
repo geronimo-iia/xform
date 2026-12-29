@@ -11,6 +11,8 @@ mod builder;
 mod codegen;
 mod define;
 mod describe;
+#[cfg(feature = "bt-dsl")]
+pub mod dsl;
 mod frontend;
 mod nodes;
 #[cfg(feature = "tokio")]

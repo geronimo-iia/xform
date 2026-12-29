@@ -16,19 +16,24 @@ all-features = true
 [features]
 default = ["std"]
 alloc = []
-std = ["alloc", "futures-core?/std", "serde?/std", "tracing?/std"]
+std = ["alloc", "futures-core?/std", "serde?/std", "serde_json?/std", "tracing?/std"]
 bt = ["alloc"]
+bt-dsl = ["bt", "serde"]
+bt-dsl-json = ["bt-dsl", "dep:serde_json"]
+bt-dsl-yaml = ["bt-dsl", "dep:serde-saphyr"]
 futures = ["std", "dep:futures-core"]
 tokio = ["std", "futures", "dep:tokio", "dep:tokio-util"]
 serde = ["alloc", "dep:serde"]
 tracing = ["alloc", "dep:tracing"]
-all = ["std", "bt", "futures", "tokio", "serde", "tracing"]
+all = ["std", "bt", "bt-dsl", "bt-dsl-json", "bt-dsl-yaml", "futures", "tokio", "serde", "tracing"]
 
 [dependencies]
 futures-core = { version = "0.3", default-features = false, optional = true }
 tokio = { version = "1", features = ["sync", "macros", "time"], optional = true }
 tokio-util = { version = "0.7", default-features = false, features = ["rt"], optional = true }
 serde = { version = "1", default-features = false, features = ["derive", "alloc"], optional = true }
+serde_json = { version = "1", default-features = false, features = ["alloc"], optional = true }
+serde-saphyr = { version = "3", optional = true }
 tracing = { version = "0.1", default-features = false, optional = true }
 
 [lib]
