@@ -1,0 +1,357 @@
+//! Flat pre-order bytecode layout and iterative explicit-stack synchronous Behavior Tree VM.
+
+mod compile;
+mod composites;
+mod eval;
+mod unwind;
+
+use alloc::boxed::Box;
+use alloc::vec::Vec;
+use core::convert::Infallible;
+use core::fmt;
+use core::ops::ControlFlow;
+
+use crate::bt::{BtStatus, Tick};
+use crate::describe::{Describe, PipelineDescriptor};
+use crate::traits::{AsyncSink, AsyncTransducer, StepFlow, SyncTransducer};
+
+use super::ast::DslKey;
+use super::registry::{ActionFn, CondFn, KeyFn, RngFn, SubtreeBox, TryActionFn};
+
+pub(super) use compile::compile_sync_tree;
+
+pub(super) enum StateSlot {
+    Usize(usize),
+    Once(Option<BtStatus>),
+    #[cfg(feature = "std")]
+    Cooldown(Option<std::time::Instant>),
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum EvalFrame {
+    Invert,
+    ForceSuccess,
+    ForceFailure,
+    RunOnce {
+        state_idx: u16,
+    },
+    #[cfg(feature = "std")]
+    Cooldown {
+        state_idx: u16,
+    },
+    Retry {
+        child_pc: u16,
+        remaining: usize,
+    },
+    RetryTicks {
+        max_attempts: usize,
+        state_idx: u16,
+    },
+    RetryUntilSuccess {
+        child_pc: u16,
+    },
+    RetryUntilFailure {
+        child_pc: u16,
+    },
+    RepeatN {
+        child_pc: u16,
+        remaining: usize,
+    },
+    RepeatWhile {
+        instr_pc: u16,
+    },
+    RepeatUntil {
+        instr_pc: u16,
+    },
+    DoWhile {
+        instr_pc: u16,
+    },
+    Sequence {
+        next_pc: u16,
+        end_pc: u16,
+    },
+    Fallback {
+        next_pc: u16,
+        end_pc: u16,
+    },
+    SequenceMem {
+        instr_pc: u16,
+        idx: u16,
+    },
+    FallbackMem {
+        instr_pc: u16,
+        idx: u16,
+    },
+    SequenceThreshold {
+        next_pc: u16,
+        end_pc: u16,
+        k: u16,
+        succ: u16,
+        rem: u16,
+    },
+    RandomFallback {
+        instr_pc: u16,
+        step: u16,
+    },
+}
+
+pub(super) struct SyncInstr<B, Err> {
+    pub(super) label: Option<Box<str>>,
+    pub(super) subtree_end: u16,
+    pub(super) kind: SyncInstrKind<B, Err>,
+}
+
+pub(super) enum SyncInstrKind<B, Err> {
+    Condition(CondFn<B>),
+    Action(ActionFn<B>),
+    TryAction(TryActionFn<B, Err>),
+    RegisteredSub(SubtreeBox<B, Err>),
+    SubScope,
+    Sequence,
+    Fallback,
+    SequenceMem {
+        state_idx: u16,
+        child_pcs: Box<[u16]>,
+    },
+    FallbackMem {
+        state_idx: u16,
+        child_pcs: Box<[u16]>,
+    },
+    SequenceThreshold {
+        k: u16,
+        total: u16,
+    },
+    RandomFallback {
+        rng: RngFn,
+        child_pcs: Box<[u16]>,
+        shuffled_pcs: Box<[u16]>,
+    },
+    Decision {
+        cond: CondFn<B>,
+        else_pc: u16,
+    },
+    Guard {
+        cond: CondFn<B>,
+    },
+    Switch {
+        key_fn: KeyFn<B>,
+        cases: Box<[(DslKey, u16)]>,
+        default_pc: u16,
+    },
+    Invert,
+    ForceSuccess,
+    ForceFailure,
+    RunOnce {
+        state_idx: u16,
+    },
+    #[cfg(feature = "std")]
+    Cooldown {
+        duration: core::time::Duration,
+        state_idx: u16,
+    },
+    Retry {
+        max_attempts: usize,
+    },
+    RetryTicks {
+        max_attempts: usize,
+        state_idx: u16,
+    },
+    RetryUntilSuccess,
+    RetryUntilFailure,
+    RepeatN {
+        count: usize,
+    },
+    RepeatWhile {
+        cond: CondFn<B>,
+    },
+    RepeatUntil {
+        cond: CondFn<B>,
+    },
+    DoWhile {
+        cond: CondFn<B>,
+    },
+}
+
+impl<B, Err> SyncInstrKind<B, Err> {
+    pub(super) const fn operator_name(&self) -> &'static str {
+        match self {
+            Self::Condition(_) => "condition",
+            Self::Action(_) => "action",
+            Self::TryAction(_) => "try_action",
+            Self::RegisteredSub(_) | Self::SubScope => "sub",
+            Self::Sequence => "sequence",
+            Self::Fallback => "fallback",
+            Self::SequenceMem { .. } => "sequence_mem",
+            Self::FallbackMem { .. } => "fallback_mem",
+            Self::SequenceThreshold { .. } => "sequence_threshold",
+            Self::RandomFallback { .. } => "random_fallback",
+            Self::Decision { .. } => "decision",
+            Self::Guard { .. } => "guard",
+            Self::Switch { .. } => "switch",
+            Self::Invert => "invert",
+            Self::ForceSuccess => "force_success",
+            Self::ForceFailure => "force_failure",
+            Self::RunOnce { .. } => "run_once",
+            #[cfg(feature = "std")]
+            Self::Cooldown { .. } => "cooldown",
+            Self::Retry { .. } => "retry",
+            Self::RetryTicks { .. } => "retry_ticks",
+            Self::RetryUntilSuccess => "retry_until_success",
+            Self::RetryUntilFailure => "retry_until_failure",
+            Self::RepeatN { .. } => "repeat_n",
+            Self::RepeatWhile { .. } => "repeat_while",
+            Self::RepeatUntil { .. } => "repeat_until",
+            Self::DoWhile { .. } => "do_while",
+        }
+    }
+}
+
+/// Flat pre-order bytecode synchronous Behavior Tree transducer compiled from a
+/// [`BtSpec`](crate::bt::dsl::BtSpec).
+///
+/// Stores all expanded instructions in a single boxed slice, mutable node state in a single boxed
+/// slice, and evaluates ticks iteratively over a pre-allocated control stack so **zero heap
+/// allocations and zero Rust call-stack recursion occur per tick**.
+pub struct CompiledSyncBt<B, Err = Infallible> {
+    pub(super) instrs: Box<[SyncInstr<B, Err>]>,
+    pub(super) state: Box<[StateSlot]>,
+    pub(super) stack: Vec<EvalFrame>,
+    pub(super) descriptor: PipelineDescriptor,
+}
+
+impl<B, Err> fmt::Debug for CompiledSyncBt<B, Err> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CompiledSyncBt")
+            .field("instr_count", &self.instrs.len())
+            .field("state_slots", &self.state.len())
+            .field("stack_capacity", &self.stack.capacity())
+            .field("descriptor", &self.descriptor)
+            .finish()
+    }
+}
+
+impl<B, Err> Describe for CompiledSyncBt<B, Err> {
+    fn describe(&self) -> PipelineDescriptor {
+        self.descriptor.clone()
+    }
+}
+
+impl<B, Err> SyncTransducer<B> for CompiledSyncBt<B, Err> {
+    type Out = Tick<B>;
+    type Err = Err;
+
+    #[inline]
+    fn push_sync<F>(&mut self, val: B, mut on_item: F) -> Result<StepFlow, Self::Err>
+    where
+        F: FnMut(Self::Out) -> Result<ControlFlow<()>, Self::Err>,
+    {
+        let tick = self.tick_sync(val)?;
+        match on_item(tick)? {
+            ControlFlow::Continue(()) => Ok(StepFlow::Continue),
+            ControlFlow::Break(()) => Ok(StepFlow::SinkClosed),
+        }
+    }
+
+    #[inline]
+    fn flush_sync<F>(&mut self, _on_item: F) -> Result<StepFlow, Self::Err>
+    where
+        F: FnMut(Self::Out) -> Result<ControlFlow<()>, Self::Err>,
+    {
+        Ok(StepFlow::Continue)
+    }
+
+    #[inline]
+    fn into_iter_sync<I>(self, upstream: I) -> impl Iterator<Item = Result<Self::Out, Self::Err>>
+    where
+        I: IntoIterator<Item = B>,
+    {
+        self.__into_try_iter_sync(upstream.into_iter().map(Ok))
+    }
+
+    #[doc(hidden)]
+    #[inline]
+    fn __into_try_iter_sync<I>(
+        mut self,
+        upstream: I,
+    ) -> impl Iterator<Item = Result<Self::Out, Self::Err>>
+    where
+        I: IntoIterator<Item = Result<B, Self::Err>>,
+    {
+        let mut up = upstream.into_iter();
+        let mut done = false;
+        core::iter::from_fn(move || {
+            if done {
+                return None;
+            }
+            match up.next()? {
+                Ok(bb) => match self.tick_sync(bb) {
+                    Ok(tick) => Some(Ok(tick)),
+                    Err(err) => {
+                        done = true;
+                        Some(Err(err))
+                    }
+                },
+                Err(err) => {
+                    done = true;
+                    Some(Err(err))
+                }
+            }
+        })
+    }
+}
+
+impl<B: Send, Err: Send> AsyncTransducer<B> for CompiledSyncBt<B, Err> {
+    type Out = Tick<B>;
+    type Err = Err;
+
+    #[inline]
+    async fn push_async<F, Fut>(&mut self, val: B, mut on_item: F) -> Result<StepFlow, Self::Err>
+    where
+        F: FnMut(Self::Out) -> Fut + Send,
+        Fut: core::future::Future<Output = Result<ControlFlow<()>, Self::Err>> + Send,
+    {
+        let tick = self.tick_sync(val)?;
+        match on_item(tick).await? {
+            ControlFlow::Continue(()) => Ok(StepFlow::Continue),
+            ControlFlow::Break(()) => Ok(StepFlow::SinkClosed),
+        }
+    }
+
+    #[inline]
+    fn flush_async<F, Fut>(
+        &mut self,
+        _on_item: F,
+    ) -> impl core::future::Future<Output = Result<StepFlow, Self::Err>> + Send
+    where
+        F: FnMut(Self::Out) -> Fut + Send,
+        Fut: core::future::Future<Output = Result<ControlFlow<()>, Self::Err>> + Send,
+    {
+        core::future::ready(Ok(StepFlow::Continue))
+    }
+
+    #[doc(hidden)]
+    #[inline]
+    async fn __push_sink_async<S>(&mut self, val: B, sink: &mut S) -> Result<StepFlow, Self::Err>
+    where
+        B: Send,
+        S: AsyncSink<Self::Out, Err = Self::Err>,
+    {
+        let tick = self.tick_sync(val)?;
+        match sink.emit(tick).await? {
+            ControlFlow::Continue(()) => Ok(StepFlow::Continue),
+            ControlFlow::Break(()) => Ok(StepFlow::SinkClosed),
+        }
+    }
+
+    #[doc(hidden)]
+    #[inline]
+    fn __flush_sink_async<S>(
+        &mut self,
+        _sink: &mut S,
+    ) -> impl core::future::Future<Output = Result<StepFlow, Self::Err>> + Send
+    where
+        S: AsyncSink<Self::Out, Err = Self::Err>,
+    {
+        core::future::ready(Ok(StepFlow::Continue))
+    }
+}
