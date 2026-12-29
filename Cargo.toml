@@ -14,6 +14,7 @@ categories = ["algorithms", "asynchronous", "concurrency", "data-structures", "n
 default = ["std"]
 alloc = []
 std = ["alloc", "futures-core?/std", "serde?/std", "tracing?/std"]
+bt = ["alloc"]
 futures = ["std", "dep:futures-core"]
 tokio = ["std", "futures", "dep:tokio", "dep:tokio-util"]
 serde = ["alloc", "dep:serde"]
