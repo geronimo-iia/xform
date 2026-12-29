@@ -7,7 +7,7 @@ license = "MIT OR Apache-2.0"
 description = "Compile-time loop-fused monadic transducers for push and pull pipelines in pure safe Rust"
 repository = "https://github.com/geronimo-iia/xform"
 documentation = "https://docs.rs/xform"
-keywords = ["transducer", "monad", "stream", "pipeline", "no-std"]
+keywords = ["transducer", "behavior-tree", "stream", "pipeline", "no-std"]
 categories = ["algorithms", "asynchronous", "concurrency", "data-structures", "no-std"]
 
 [package.metadata.docs.rs]
