@@ -260,3 +260,7 @@ cargo run --example 07_futures_stream --features futures
 ```
 
 Dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE).
+
+## Development Workflow & Acknowledgments
+
+The architecture, declarative macro compiler, and test suite of `xform` were built in close collaboration with **Google Antigravity**, utilizing the **Carbon**, **Neon**, and **Hydrogen** models. Treating Antigravity as an active engineering co-worker accelerated iterating on zero-cost state machine fusion, verifying `#![forbid(unsafe_code)]` invariants across all four execution quadrants, and refining the behavior tree compiler.
