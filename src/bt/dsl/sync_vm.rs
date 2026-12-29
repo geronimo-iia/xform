@@ -18,7 +18,11 @@ use crate::traits::{AsyncSink, AsyncTransducer, StepFlow, SyncTransducer};
 use super::ast::DslKey;
 use super::registry::{ActionFn, CondFn, KeyFn, RngFn, SubtreeBox, TryActionFn};
 
-pub(super) use compile::compile_sync_tree;
+pub(super) use compile::{
+    check_no_outer_with, compile_sync_tree, resolve_inner_with, stage_desc, to_u16,
+};
+pub(super) use eval::{VmMode, enter_sync_kind};
+pub(super) use unwind::{VmInstrSlot, unwind_frame};
 
 pub(super) enum StateSlot {
     Usize(usize),

@@ -1,13 +1,14 @@
 //! External Behavior Tree DSL (`xform-bt`) AST, typed parameter deserializer, static
-//! validator, host registry, and flat bytecode virtual machine.
+//! validator, host registry, and flat bytecode virtual machines.
 //!
 //! This module provides `#![no_std]` + `alloc` data structures for loading Behavior Tree
 //! definitions from any `serde`-supported format (including JSON via `bt-dsl-json` and YAML via
 //! `bt-dsl-yaml`), validating schema versions, DAG acyclicity, and [`CompileLimits`],
-//! binding typed host leaves and subtrees via [`BtRegistry`], and compiling flat zero-per-tick
-//! allocation synchronous trees via [`CompiledSyncBt`].
+//! binding typed host leaves and subtrees via [`BtRegistry`], and compiling flat synchronous
+//! ([`CompiledSyncBt`]) and asynchronous ([`CompiledAsyncBt`]) transducers.
 
 mod ast;
+mod async_vm;
 mod error;
 mod param;
 mod registry;
@@ -19,6 +20,7 @@ pub use ast::{
     DurationChildSpec, GuardSpec, ParallelJoinSpec, RandomFallbackSpec, RepeatUntilSpec,
     RepeatWhileSpec, SequenceThresholdSpec, SwitchSpec,
 };
+pub use async_vm::CompiledAsyncBt;
 pub use error::{DslError, LimitKind};
 pub use param::{ParamError, ParamValue};
 pub use registry::BtRegistry;

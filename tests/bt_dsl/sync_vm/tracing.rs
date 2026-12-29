@@ -166,3 +166,75 @@ fn tracing_emits_enter_for_labeled_nodes_and_error_for_try_action() {
         ]
     );
 }
+
+#[cfg(feature = "tokio")]
+#[test]
+fn async_vm_tracing_emits_enter_and_try_action_async_error() {
+    use xform::AsyncTransducer;
+    use xform::bt::Tick;
+
+    ensure_sometimes_interest();
+    let mut reg = BtRegistry::<u32, &'static str>::new_clonable();
+    reg.register_action_async("step", |(): ()| |x: u32| async move { Tick::ok(x + 1) })
+        .register_try_action_async("fail_async", |(): ()| {
+            |_: u32| async move { Err::<Tick<u32>, _>("async_boom") }
+        });
+
+    let spec = parse_spec(
+        r#"{
+          "version": "0.3",
+          "root": {
+            "label": "t_box",
+            "timeout": {
+              "duration": "100ms",
+              "child": {
+                "sequence": [
+                  { "label": "a_step", "action_async": "step" },
+                  { "label": "a_fail", "try_action_async": "fail_async" }
+                ]
+              }
+            }
+          }
+        }"#,
+    );
+
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+        .unwrap();
+    let sub = Capture::default();
+    let captured = Arc::clone(&sub.events);
+
+    tracing::subscriber::with_default(sub, || {
+        let tree = reg.compile_async(&spec).unwrap();
+        let res = rt.block_on(tree.collect_async([1]));
+        assert_eq!(res, Err("async_boom"));
+    });
+
+    let events = captured.lock().unwrap();
+    assert_eq!(
+        *events,
+        vec![
+            (
+                Level::TRACE,
+                Some("t_box".to_owned()),
+                Some("timeout".to_owned()),
+            ),
+            (
+                Level::TRACE,
+                Some("a_step".to_owned()),
+                Some("action_async".to_owned()),
+            ),
+            (
+                Level::TRACE,
+                Some("a_fail".to_owned()),
+                Some("try_action_async".to_owned()),
+            ),
+            (
+                Level::DEBUG,
+                Some("a_fail".to_owned()),
+                Some("try_action_async".to_owned()),
+            ),
+        ]
+    );
+}

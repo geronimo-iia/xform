@@ -1,4 +1,5 @@
-//! Explicit control-stack `EvalFrame` unwinding (`Return` phase) for [`CompiledSyncBt`].
+//! Explicit control-stack `EvalFrame` unwinding (`Return` phase) shared by [`CompiledSyncBt`]
+//! and [`CompiledAsyncBt`](crate::bt::dsl::CompiledAsyncBt).
 
 use alloc::vec::Vec;
 
@@ -6,6 +7,32 @@ use crate::bt::BtStatus;
 
 use super::eval::{VmMode, state_usize_mut};
 use super::{EvalFrame, StateSlot, SyncInstr, SyncInstrKind};
+
+pub(in crate::bt::dsl) trait VmInstrSlot<B, Err> {
+    fn subtree_end(&self) -> u16;
+    fn sync_kind(&self) -> &SyncInstrKind<B, Err>;
+    fn sync_kind_mut(&mut self) -> &mut SyncInstrKind<B, Err>;
+}
+
+impl<B, Err> VmInstrSlot<B, Err> for SyncInstr<B, Err> {
+    #[inline(always)]
+    #[allow(clippy::inline_always)]
+    fn subtree_end(&self) -> u16 {
+        self.subtree_end
+    }
+
+    #[inline(always)]
+    #[allow(clippy::inline_always)]
+    fn sync_kind(&self) -> &SyncInstrKind<B, Err> {
+        &self.kind
+    }
+
+    #[inline(always)]
+    #[allow(clippy::inline_always)]
+    fn sync_kind_mut(&mut self) -> &mut SyncInstrKind<B, Err> {
+        &mut self.kind
+    }
+}
 
 fn unwind_mem_list(
     cur_idx: usize,
@@ -39,13 +66,16 @@ fn unwind_mem_list(
 }
 
 #[allow(clippy::too_many_lines)]
-pub(super) fn unwind_frame<B, Err>(
+pub(in crate::bt::dsl) fn unwind_frame<B, Err, I>(
     bb: &B,
     status: BtStatus,
-    instrs: &mut [SyncInstr<B, Err>],
+    instrs: &mut [I],
     state: &mut [StateSlot],
     stack: &mut Vec<EvalFrame>,
-) -> Option<VmMode> {
+) -> Option<VmMode>
+where
+    I: VmInstrSlot<B, Err>,
+{
     let frame = stack.last_mut()?;
     let next = match frame {
         EvalFrame::Invert => {
@@ -151,7 +181,7 @@ pub(super) fn unwind_frame<B, Err>(
         EvalFrame::RepeatWhile { instr_pc } => {
             let ipc = usize::from(*instr_pc);
             if matches!(status, BtStatus::Success) {
-                let SyncInstrKind::RepeatWhile { cond } = &mut instrs[ipc].kind else {
+                let SyncInstrKind::RepeatWhile { cond } = instrs[ipc].sync_kind_mut() else {
                     unreachable!("expected RepeatWhile");
                 };
                 if cond(bb) {
@@ -168,7 +198,7 @@ pub(super) fn unwind_frame<B, Err>(
         EvalFrame::RepeatUntil { instr_pc } => {
             let ipc = usize::from(*instr_pc);
             if matches!(status, BtStatus::Success) {
-                let SyncInstrKind::RepeatUntil { cond } = &mut instrs[ipc].kind else {
+                let SyncInstrKind::RepeatUntil { cond } = instrs[ipc].sync_kind_mut() else {
                     unreachable!("expected RepeatUntil");
                 };
                 if cond(bb) {
@@ -185,7 +215,7 @@ pub(super) fn unwind_frame<B, Err>(
         EvalFrame::DoWhile { instr_pc } => {
             let ipc = usize::from(*instr_pc);
             if matches!(status, BtStatus::Success) {
-                let SyncInstrKind::DoWhile { cond } = &mut instrs[ipc].kind else {
+                let SyncInstrKind::DoWhile { cond } = instrs[ipc].sync_kind_mut() else {
                     unreachable!("expected DoWhile");
                 };
                 if cond(bb) {
@@ -202,7 +232,7 @@ pub(super) fn unwind_frame<B, Err>(
         EvalFrame::Sequence { next_pc, end_pc } => {
             if matches!(status, BtStatus::Success) && *next_pc < *end_pc {
                 let cur = usize::from(*next_pc);
-                *next_pc = instrs[cur].subtree_end;
+                *next_pc = instrs[cur].subtree_end();
                 VmMode::Enter(cur)
             } else {
                 stack.pop();
@@ -212,7 +242,7 @@ pub(super) fn unwind_frame<B, Err>(
         EvalFrame::Fallback { next_pc, end_pc } => {
             if matches!(status, BtStatus::Failure) && *next_pc < *end_pc {
                 let cur = usize::from(*next_pc);
-                *next_pc = instrs[cur].subtree_end;
+                *next_pc = instrs[cur].subtree_end();
                 VmMode::Enter(cur)
             } else {
                 stack.pop();
@@ -223,7 +253,7 @@ pub(super) fn unwind_frame<B, Err>(
             let SyncInstrKind::SequenceMem {
                 state_idx,
                 child_pcs,
-            } = &instrs[usize::from(*instr_pc)].kind
+            } = instrs[usize::from(*instr_pc)].sync_kind()
             else {
                 unreachable!("expected SequenceMem");
             };
@@ -250,7 +280,7 @@ pub(super) fn unwind_frame<B, Err>(
             let SyncInstrKind::FallbackMem {
                 state_idx,
                 child_pcs,
-            } = &instrs[usize::from(*instr_pc)].kind
+            } = instrs[usize::from(*instr_pc)].sync_kind()
             else {
                 unreachable!("expected FallbackMem");
             };
@@ -302,7 +332,7 @@ pub(super) fn unwind_frame<B, Err>(
             }
             if *next_pc < *end_pc {
                 let cur = usize::from(*next_pc);
-                *next_pc = instrs[cur].subtree_end;
+                *next_pc = instrs[cur].subtree_end();
                 VmMode::Enter(cur)
             } else {
                 stack.pop();
@@ -312,7 +342,7 @@ pub(super) fn unwind_frame<B, Err>(
         EvalFrame::RandomFallback { instr_pc, step } => {
             if matches!(status, BtStatus::Failure) {
                 let SyncInstrKind::RandomFallback { shuffled_pcs, .. } =
-                    &instrs[usize::from(*instr_pc)].kind
+                    instrs[usize::from(*instr_pc)].sync_kind()
                 else {
                     unreachable!("expected RandomFallback");
                 };

@@ -56,7 +56,7 @@ pub(super) struct SyncCompiler<'a, B, Err> {
     pub(super) max_frames: usize,
 }
 
-pub(super) fn to_u16(val: usize, path: &str) -> Result<u16, DslError> {
+pub(in crate::bt::dsl) fn to_u16(val: usize, path: &str) -> Result<u16, DslError> {
     u16::try_from(val).map_err(|_| DslError::LimitExceeded {
         path: path.to_string(),
         kind: LimitKind::MaxNodes,
@@ -64,7 +64,10 @@ pub(super) fn to_u16(val: usize, path: &str) -> Result<u16, DslError> {
     })
 }
 
-pub(super) fn check_no_outer_with(node: &BtNodeSpec, path: &str) -> Result<(), DslError> {
+pub(in crate::bt::dsl) fn check_no_outer_with(
+    node: &BtNodeSpec,
+    path: &str,
+) -> Result<(), DslError> {
     if let Some(with) = &node.with {
         with.deserialize_into::<()>()
             .map_err(|error| DslError::InvalidParams {
@@ -76,7 +79,7 @@ pub(super) fn check_no_outer_with(node: &BtNodeSpec, path: &str) -> Result<(), D
     Ok(())
 }
 
-pub(super) fn resolve_inner_with<'a>(
+pub(in crate::bt::dsl) fn resolve_inner_with<'a>(
     node: &'a BtNodeSpec,
     inner_with: Option<&'a ParamValue>,
     path: &str,
@@ -89,7 +92,7 @@ pub(super) fn resolve_inner_with<'a>(
     }
 }
 
-pub(super) fn stage_desc(
+pub(in crate::bt::dsl) fn stage_desc(
     operator: &'static str,
     label: Option<&str>,
     kind: StageKind,
