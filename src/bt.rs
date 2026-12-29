@@ -10,11 +10,13 @@
 mod builder;
 mod codegen;
 mod define;
+mod describe;
 mod frontend;
+mod nodes;
 mod types;
 
 #[doc(hidden)]
-pub use builder::{BtBuilder, make_bt_async, make_bt_sync};
+pub use builder::{BtBuilder, BtKeyDispatch, make_bt_async, make_bt_sync};
 pub use types::{BtStatus, Tick};
 
 /// Compiles an inline Behavior Tree over a typed blackboard `B` into a flat transducer
@@ -420,7 +422,7 @@ macro_rules! __bt_internal {
         {
             fn describe(&self) -> $crate::PipelineDescriptor {
                 let mut __stages = $crate::__private::Vec::with_capacity(1);
-                __stages.push($crate::__bt_codegen!(@describe self $root_ir));
+                __stages.push($crate::__bt_describe!(@node self $root_ir));
                 $crate::PipelineDescriptor {
                     name: ::core::option::Option::None,
                     input_type: $crate::__private::Cow::Borrowed(::core::any::type_name::<__Bb>()),

@@ -8,6 +8,29 @@ use crate::traits::{AsyncTransducer, Fused, RevInto, SyncTransducer, bind_async,
 
 use super::{BtStatus, Tick};
 
+/// Dispatches a `switch` node's key projection and pattern arms to a zero-based arm index.
+#[doc(hidden)]
+pub trait BtKeyDispatch<B> {
+    fn select(&mut self, bb: &B) -> usize;
+}
+
+/// Zero-overhead closure pair storing a `switch` key extractor and its pattern-match dispatcher.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy)]
+pub struct BtSwitch<K, KF, M>(KF, M, PhantomData<fn(K)>);
+
+impl<B, K, KF, M> BtKeyDispatch<B> for BtSwitch<K, KF, M>
+where
+    KF: FnMut(&B) -> K,
+    M: FnMut(K) -> usize,
+{
+    #[inline(always)]
+    #[allow(clippy::inline_always)]
+    fn select(&mut self, bb: &B) -> usize {
+        (self.1)((self.0)(bb))
+    }
+}
+
 /// Accumulates Behavior Tree leaf closures and hoisted node state in pre-order while giving
 /// every closure concrete `B` and `Err` parameter types without annotations.
 #[doc(hidden)]
@@ -131,6 +154,111 @@ impl<B, Err, Ops, State> BtBuilder<B, Err, Ops, State> {
         BtBuilder {
             ops: (self.ops, sub),
             state: self.state,
+            _marker: PhantomData,
+        }
+    }
+
+    #[inline(always)]
+    #[allow(clippy::inline_always)]
+    pub fn mem_slot(self) -> BtBuilder<B, Err, Ops, (State, usize)> {
+        BtBuilder {
+            ops: self.ops,
+            state: (self.state, 0),
+            _marker: PhantomData,
+        }
+    }
+
+    /// Records a validated `sequence_threshold(k, [...])` success threshold.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `k == 0` or `k > len`.
+    #[track_caller]
+    #[inline(always)]
+    #[allow(clippy::inline_always)]
+    pub fn threshold(self, k: usize, len: usize) -> BtBuilder<B, Err, (Ops, usize), State> {
+        assert!(
+            k > 0 && k <= len,
+            "bt!: sequence_threshold(k, [...]) requires 1 <= k <= children.len() (got k = {k}, len = {len})"
+        );
+        BtBuilder {
+            ops: (self.ops, k),
+            state: self.state,
+            _marker: PhantomData,
+        }
+    }
+
+    #[inline(always)]
+    #[allow(clippy::inline_always)]
+    pub fn rng<F>(self, f: F) -> BtBuilder<B, Err, (Ops, F), State>
+    where
+        F: FnMut(usize) -> usize,
+    {
+        BtBuilder {
+            ops: (self.ops, f),
+            state: self.state,
+            _marker: PhantomData,
+        }
+    }
+
+    #[inline(always)]
+    #[allow(clippy::inline_always)]
+    pub fn switch_fn<K, KF, M>(
+        self,
+        key_fn: KF,
+        matcher: M,
+    ) -> BtBuilder<B, Err, (Ops, BtSwitch<K, KF, M>), State>
+    where
+        KF: FnMut(&B) -> K,
+        M: FnMut(K) -> usize,
+    {
+        BtBuilder {
+            ops: (self.ops, BtSwitch(key_fn, matcher, PhantomData)),
+            state: self.state,
+            _marker: PhantomData,
+        }
+    }
+
+    #[inline(always)]
+    #[allow(clippy::inline_always)]
+    pub fn run_once(self) -> BtBuilder<B, Err, Ops, (State, Option<BtStatus>)> {
+        BtBuilder {
+            ops: self.ops,
+            state: (self.state, None),
+            _marker: PhantomData,
+        }
+    }
+
+    #[cfg(feature = "std")]
+    #[inline(always)]
+    #[allow(clippy::inline_always)]
+    pub fn cooldown(
+        self,
+        dur: std::time::Duration,
+    ) -> BtBuilder<B, Err, Ops, (State, (std::time::Duration, Option<std::time::Instant>))> {
+        BtBuilder {
+            ops: self.ops,
+            state: (self.state, (dur, None)),
+            _marker: PhantomData,
+        }
+    }
+
+    #[inline(always)]
+    #[allow(clippy::inline_always)]
+    pub fn count(self, n: usize) -> BtBuilder<B, Err, (Ops, usize), State> {
+        BtBuilder {
+            ops: (self.ops, n),
+            state: self.state,
+            _marker: PhantomData,
+        }
+    }
+
+    #[inline(always)]
+    #[allow(clippy::inline_always)]
+    pub fn retry_ticks(self, n: usize) -> BtBuilder<B, Err, (Ops, usize), (State, usize)> {
+        BtBuilder {
+            ops: (self.ops, n),
+            state: (self.state, 0),
             _marker: PhantomData,
         }
     }

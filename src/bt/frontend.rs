@@ -1,7 +1,7 @@
-//! Stack-based pre-order Tree IR frontend for [`bt!`](crate::bt!) and [`define_btree!`](crate::define_btree).
+//! Stack-based pre-order Tree IR frontend (pool, leaves, and frame stack completion).
 
-/// Parses a Behavior Tree AST, detects `sync_and_async` vs `async_only`, allocates generic
-/// parameters from a 64-slot pool, and stamps pre-order `ops`/`state` slot paths into a Tree IR.
+/// Entry point, leaf analyzer, and frame stack popper for [`bt!`](crate::bt!) and
+/// [`define_btree!`](crate::define_btree). Composite and decorator dispatch lives in `nodes.rs`.
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __bt_frontend {
@@ -50,7 +50,7 @@ macro_rules! __bt_frontend {
     };
 
     // =========================================================================
-    // LEAVES (`condition`, `action`, `try_action`, `action_async`, `try_action_async`, `sub`, `sub_async`)
+    // LEAVES
     // =========================================================================
     (
         @walk $t:tt $c:tt $m:ident
@@ -209,224 +209,21 @@ macro_rules! __bt_frontend {
         }
     };
 
-    // =========================================================================
-    // STATELESS DECORATORS (`invert`, `force_success`, `force_failure`, `guard`)
-    // =========================================================================
+    // Delegate non-leaf nodes (decorators, composites, loops, switch) to `__bt_nodes!`
     (
         @walk $t:tt $c:tt $m:ident $pool:tt
-        [$($params:ident)*] [$($sb:tt)*] [$($ab:tt)*]
-        [$($ops:ty),* $(,)?] [$($st:ty),* $(,)?]
-        [$($od:tt)*] [$($sd:tt)*] [$($build:tt)*] [$($stack:tt)*]
-        [($($l:literal)?) invert($([$cl:literal])? $cop:ident $cargs:tt $(,)?)]
-    ) => {
-        $crate::__bt_frontend! {
-            @walk $t $c $m $pool
-            [$($params)*] [$($sb)*] [$($ab)*] [$($ops),*] [$($st),*]
-            [$($od)*] [$($sd)*] [$($build)*]
-            [(unary ($($l)?) "invert" invert [] []) $($stack)*]
-            [($($cl)?) $cop $cargs]
-        }
-    };
-
-    (
-        @walk $t:tt $c:tt $m:ident $pool:tt
-        [$($params:ident)*] [$($sb:tt)*] [$($ab:tt)*]
-        [$($ops:ty),* $(,)?] [$($st:ty),* $(,)?]
-        [$($od:tt)*] [$($sd:tt)*] [$($build:tt)*] [$($stack:tt)*]
-        [($($l:literal)?) force_success($([$cl:literal])? $cop:ident $cargs:tt $(,)?)]
-    ) => {
-        $crate::__bt_frontend! {
-            @walk $t $c $m $pool
-            [$($params)*] [$($sb)*] [$($ab)*] [$($ops),*] [$($st),*]
-            [$($od)*] [$($sd)*] [$($build)*]
-            [(unary ($($l)?) "force_success" force_success [] []) $($stack)*]
-            [($($cl)?) $cop $cargs]
-        }
-    };
-
-    (
-        @walk $t:tt $c:tt $m:ident $pool:tt
-        [$($params:ident)*] [$($sb:tt)*] [$($ab:tt)*]
-        [$($ops:ty),* $(,)?] [$($st:ty),* $(,)?]
-        [$($od:tt)*] [$($sd:tt)*] [$($build:tt)*] [$($stack:tt)*]
-        [($($l:literal)?) force_failure($([$cl:literal])? $cop:ident $cargs:tt $(,)?)]
-    ) => {
-        $crate::__bt_frontend! {
-            @walk $t $c $m $pool
-            [$($params)*] [$($sb)*] [$($ab)*] [$($ops),*] [$($st),*]
-            [$($od)*] [$($sd)*] [$($build)*]
-            [(unary ($($l)?) "force_failure" force_failure [] []) $($stack)*]
-            [($($cl)?) $cop $cargs]
-        }
-    };
-
-    (
-        @walk $t:tt $c:tt $m:ident
-        [($F:ident, $T:ident, $U:ident) $($pool:tt)*]
-        [$($params:ident)*] [$($sb:tt)*] [$($ab:tt)*]
-        [$($ops:ty),* $(,)?] [$($st:ty),* $(,)?]
-        [$($od:tt)*] [$($sd:tt)*] [$($build:tt)*] [$($stack:tt)*]
-        [($($l:literal)?) guard($pred:expr, $([$cl:literal])? $cop:ident $cargs:tt $(,)?)]
-    ) => {
-        $crate::__bt_frontend! {
-            @walk $t $c $m [$($pool)*]
-            [$($params)* $F]
-            [$($sb)* $F: ::core::ops::FnMut(&__Bb) -> bool,]
-            [$($ab)* $F: ::core::ops::FnMut(&__Bb) -> bool + ::core::marker::Send,]
-            [$($ops,)* $F] [$($st),*]
-            [$($od)* o] [$($sd)*]
-            [$($build)* (condition ($pred))]
-            [(unary ($($l)?) "guard" guard [$($od)*] []) $($stack)*]
-            [($($cl)?) $cop $cargs]
-        }
-    };
-
-    // =========================================================================
-    // COMPOSITES (`decision`, `sequence`, `fallback` / `selector`)
-    // =========================================================================
-    (
-        @walk $t:tt $c:tt $m:ident
-        [($F:ident, $T:ident, $U:ident) $($pool:tt)*]
-        [$($params:ident)*] [$($sb:tt)*] [$($ab:tt)*]
-        [$($ops:ty),* $(,)?] [$($st:ty),* $(,)?]
-        [$($od:tt)*] [$($sd:tt)*] [$($build:tt)*] [$($stack:tt)*]
-        [($($l:literal)?) decision(
-            $pred:expr,
-            $([$l1:literal])? $op1:ident $a1:tt,
-            $([$l2:literal])? $op2:ident $a2:tt $(,)?
-        )]
-    ) => {
-        $crate::__bt_frontend! {
-            @walk $t $c $m [$($pool)*]
-            [$($params)* $F]
-            [$($sb)* $F: ::core::ops::FnMut(&__Bb) -> bool,]
-            [$($ab)* $F: ::core::ops::FnMut(&__Bb) -> bool + ::core::marker::Send,]
-            [$($ops,)* $F] [$($st),*]
-            [$($od)* o] [$($sd)*]
-            [$($build)* (condition ($pred))]
-            [(list ($($l)?) "decision" decision [$($od)*] [] [] [[($($l2)?) $op2 $a2]]) $($stack)*]
-            [($($l1)?) $op1 $a1]
-        }
-    };
-
-    // Empty `sequence []` / `fallback []` / `selector []`
-    (
-        @walk $t:tt $c:tt $m:ident $pool:tt
-        [$($params:ident)*] [$($sb:tt)*] [$($ab:tt)*]
-        [$($ops:ty),* $(,)?] [$($st:ty),* $(,)?]
-        [$($od:tt)*] [$($sd:tt)*] [$($build:tt)*] [$($stack:tt)*]
-        [($($l:literal)?) sequence[]]
-    ) => {
-        $crate::__bt_frontend! {
-            @pop $t $c $m $pool [$($params)*] [$($sb)*] [$($ab)*] [$($ops),*] [$($st),*]
-            [$($od)*] [$($sd)*] [$($build)*] [$($stack)*]
-            {list ($($l)?) "sequence" sequence [] [] []}
-        }
-    };
-    (
-        @walk $t:tt $c:tt $m:ident $pool:tt
-        [$($params:ident)*] [$($sb:tt)*] [$($ab:tt)*]
-        [$($ops:ty),* $(,)?] [$($st:ty),* $(,)?]
-        [$($od:tt)*] [$($sd:tt)*] [$($build:tt)*] [$($stack:tt)*]
-        [($($l:literal)?) fallback[]]
-    ) => {
-        $crate::__bt_frontend! {
-            @pop $t $c $m $pool [$($params)*] [$($sb)*] [$($ab)*] [$($ops),*] [$($st),*]
-            [$($od)*] [$($sd)*] [$($build)*] [$($stack)*]
-            {list ($($l)?) "fallback" fallback [] [] []}
-        }
-    };
-    (
-        @walk $t:tt $c:tt $m:ident $pool:tt
-        [$($params:ident)*] [$($sb:tt)*] [$($ab:tt)*]
-        [$($ops:ty),* $(,)?] [$($st:ty),* $(,)?]
-        [$($od:tt)*] [$($sd:tt)*] [$($build:tt)*] [$($stack:tt)*]
-        [($($l:literal)?) selector[]]
-    ) => {
-        $crate::__bt_frontend! {
-            @pop $t $c $m $pool [$($params)*] [$($sb)*] [$($ab)*] [$($ops),*] [$($st),*]
-            [$($od)*] [$($sd)*] [$($build)*] [$($stack)*]
-            {list ($($l)?) "selector" fallback [] [] []}
-        }
-    };
-
-    // Non-empty `sequence [...]` / `fallback [...]` / `selector [...]`
-    (
-        @walk $t:tt $c:tt $m:ident $pool:tt
-        [$($params:ident)*] [$($sb:tt)*] [$($ab:tt)*]
-        [$($ops:ty),* $(,)?] [$($st:ty),* $(,)?]
-        [$($od:tt)*] [$($sd:tt)*] [$($build:tt)*] [$($stack:tt)*]
-        [($($l:literal)?) sequence[
-            $([$fl:literal])? $fop:ident $fa:tt
-            $(, $([$rl:literal])? $rop:ident $ra:tt)* $(,)?
-        ]]
-    ) => {
-        $crate::__bt_frontend! {
-            @walk $t $c $m $pool [$($params)*] [$($sb)*] [$($ab)*] [$($ops),*] [$($st),*]
-            [$($od)*] [$($sd)*] [$($build)*]
-            [(list ($($l)?) "sequence" sequence [] [] [] [$( [($($rl)?) $rop $ra] )*]) $($stack)*]
-            [($($fl)?) $fop $fa]
-        }
-    };
-    (
-        @walk $t:tt $c:tt $m:ident $pool:tt
-        [$($params:ident)*] [$($sb:tt)*] [$($ab:tt)*]
-        [$($ops:ty),* $(,)?] [$($st:ty),* $(,)?]
-        [$($od:tt)*] [$($sd:tt)*] [$($build:tt)*] [$($stack:tt)*]
-        [($($l:literal)?) fallback[
-            $([$fl:literal])? $fop:ident $fa:tt
-            $(, $([$rl:literal])? $rop:ident $ra:tt)* $(,)?
-        ]]
-    ) => {
-        $crate::__bt_frontend! {
-            @walk $t $c $m $pool [$($params)*] [$($sb)*] [$($ab)*] [$($ops),*] [$($st),*]
-            [$($od)*] [$($sd)*] [$($build)*]
-            [(list ($($l)?) "fallback" fallback [] [] [] [$( [($($rl)?) $rop $ra] )*]) $($stack)*]
-            [($($fl)?) $fop $fa]
-        }
-    };
-    (
-        @walk $t:tt $c:tt $m:ident $pool:tt
-        [$($params:ident)*] [$($sb:tt)*] [$($ab:tt)*]
-        [$($ops:ty),* $(,)?] [$($st:ty),* $(,)?]
-        [$($od:tt)*] [$($sd:tt)*] [$($build:tt)*] [$($stack:tt)*]
-        [($($l:literal)?) selector[
-            $([$fl:literal])? $fop:ident $fa:tt
-            $(, $([$rl:literal])? $rop:ident $ra:tt)* $(,)?
-        ]]
-    ) => {
-        $crate::__bt_frontend! {
-            @walk $t $c $m $pool [$($params)*] [$($sb)*] [$($ab)*] [$($ops),*] [$($st),*]
-            [$($od)*] [$($sd)*] [$($build)*]
-            [(list ($($l)?) "selector" fallback [] [] [] [$( [($($rl)?) $rop $ra] )*]) $($stack)*]
-            [($($fl)?) $fop $fa]
-        }
-    };
-
-    // Pool exhaustion & unknown operator diagnostics
-    (
-        @walk $t:tt $c:tt $m:ident []
         [$($params:ident)*] [$($sb:tt)*] [$($ab:tt)*]
         [$($ops:ty),* $(,)?] [$($st:ty),* $(,)?]
         [$($od:tt)*] [$($sd:tt)*] [$($build:tt)*] [$($stack:tt)*]
         $node:tt
     ) => {
-        ::core::compile_error!(
-            "bt!: single behavior tree exceeded 64 closure/subtree slots; split subtrees with `sub(...)` or `sub_async(...)`"
-        )
-    };
-    (
-        @walk $t:tt $c:tt $m:ident $pool:tt
-        [$($params:ident)*] [$($sb:tt)*] [$($ab:tt)*]
-        [$($ops:ty),* $(,)?] [$($st:ty),* $(,)?]
-        [$($od:tt)*] [$($sd:tt)*] [$($build:tt)*] [$($stack:tt)*]
-        [($($l:literal)?) $unknown:ident $args:tt]
-    ) => {
-        ::core::compile_error!(::core::concat!(
-            "bt!: unknown behavior tree node or invalid arguments: `",
-            ::core::stringify!($unknown $args),
-            "`"
-        ))
+        $crate::__bt_nodes! {
+            @walk $t $c $m $pool
+            [$($params)*] [$($sb)*] [$($ab)*]
+            [$($ops),*] [$($st),*]
+            [$($od)*] [$($sd)*] [$($build)*] [$($stack)*]
+            $node
+        }
     };
 
     // =========================================================================
@@ -437,13 +234,13 @@ macro_rules! __bt_frontend {
         [$($params:ident)*] [$($sb:tt)*] [$($ab:tt)*]
         [$($ops:ty),* $(,)?] [$($st:ty),* $(,)?]
         [$($od:tt)*] [$($sd:tt)*] [$($build:tt)*]
-        [(unary $l:tt $s:literal $op:ident $fod:tt $fsd:tt) $($stack:tt)*]
+        [(unary $l:tt $s:literal $op:ident $dt:ident $fod:tt $fsd:tt) $($stack:tt)*]
         $child_ir:tt
     ) => {
         $crate::__bt_frontend! {
             @pop $t $c $m $pool [$($params)*] [$($sb)*] [$($ab)*] [$($ops),*] [$($st),*]
             [$($od)*] [$($sd)*] [$($build)*] [$($stack)*]
-            {unary $l $s $op $fod $fsd $child_ir}
+            {unary $l $s $op $dt $fod $fsd $child_ir}
         }
     };
 
@@ -452,13 +249,13 @@ macro_rules! __bt_frontend {
         [$($params:ident)*] [$($sb:tt)*] [$($ab:tt)*]
         [$($ops:ty),* $(,)?] [$($st:ty),* $(,)?]
         [$($od:tt)*] [$($sd:tt)*] [$($build:tt)*]
-        [(list $l:tt $s:literal $op:ident $fod:tt $fsd:tt [$($done:tt)*] [$next:tt $($rem:tt)*]) $($stack:tt)*]
+        [(list $l:tt $s:literal $op:ident $dt:ident $fod:tt $fsd:tt [$($done:tt)*] [$next:tt $($rem:tt)*]) $($stack:tt)*]
         $child_ir:tt
     ) => {
         $crate::__bt_frontend! {
             @walk $t $c $m $pool [$($params)*] [$($sb)*] [$($ab)*] [$($ops),*] [$($st),*]
             [$($od)*] [$($sd)*] [$($build)*]
-            [(list $l $s $op $fod $fsd [$($done)* $child_ir] [$($rem)*]) $($stack)*]
+            [(list $l $s $op $dt $fod $fsd [$($done)* $child_ir] [$($rem)*]) $($stack)*]
             $next
         }
     };
@@ -468,13 +265,61 @@ macro_rules! __bt_frontend {
         [$($params:ident)*] [$($sb:tt)*] [$($ab:tt)*]
         [$($ops:ty),* $(,)?] [$($st:ty),* $(,)?]
         [$($od:tt)*] [$($sd:tt)*] [$($build:tt)*]
-        [(list $l:tt $s:literal $op:ident $fod:tt $fsd:tt [$($done:tt)*] []) $($stack:tt)*]
+        [(list $l:tt $s:literal $op:ident $dt:ident $fod:tt $fsd:tt [$($done:tt)*] []) $($stack:tt)*]
         $child_ir:tt
     ) => {
         $crate::__bt_frontend! {
             @pop $t $c $m $pool [$($params)*] [$($sb)*] [$($ab)*] [$($ops),*] [$($st),*]
             [$($od)*] [$($sd)*] [$($build)*] [$($stack)*]
-            {list $l $s $op $fod $fsd [$($done)* $child_ir]}
+            {list $l $s $op $dt $fod $fsd [$($done)* $child_ir]}
+        }
+    };
+
+    // Switch frame progression: arm -> next arm -> default -> completed `{switch ...}`
+    (
+        @pop $t:tt $c:tt $m:ident $pool:tt
+        [$($params:ident)*] [$($sb:tt)*] [$($ab:tt)*]
+        [$($ops:ty),* $(,)?] [$($st:ty),* $(,)?]
+        [$($od:tt)*] [$($sd:tt)*] [$($build:tt)*]
+        [(switch $l:tt $s:literal $fod:tt [$($done:tt)*] [$next_node:tt $($rem:tt)*] $def_node:tt) $($stack:tt)*]
+        $child_ir:tt
+    ) => {
+        $crate::__bt_frontend! {
+            @walk $t $c $m $pool [$($params)*] [$($sb)*] [$($ab)*] [$($ops),*] [$($st),*]
+            [$($od)*] [$($sd)*] [$($build)*]
+            [(switch $l $s $fod [$($done)* $child_ir] [$($rem)*] $def_node) $($stack)*]
+            $next_node
+        }
+    };
+
+    (
+        @pop $t:tt $c:tt $m:ident $pool:tt
+        [$($params:ident)*] [$($sb:tt)*] [$($ab:tt)*]
+        [$($ops:ty),* $(,)?] [$($st:ty),* $(,)?]
+        [$($od:tt)*] [$($sd:tt)*] [$($build:tt)*]
+        [(switch $l:tt $s:literal $fod:tt [$($done:tt)*] [] $def_node:tt) $($stack:tt)*]
+        $child_ir:tt
+    ) => {
+        $crate::__bt_frontend! {
+            @walk $t $c $m $pool [$($params)*] [$($sb)*] [$($ab)*] [$($ops),*] [$($st),*]
+            [$($od)*] [$($sd)*] [$($build)*]
+            [(switch_def $l $s $fod [$($done)* $child_ir]) $($stack)*]
+            $def_node
+        }
+    };
+
+    (
+        @pop $t:tt $c:tt $m:ident $pool:tt
+        [$($params:ident)*] [$($sb:tt)*] [$($ab:tt)*]
+        [$($ops:ty),* $(,)?] [$($st:ty),* $(,)?]
+        [$($od:tt)*] [$($sd:tt)*] [$($build:tt)*]
+        [(switch_def $l:tt $s:literal $fod:tt [$($done:tt)*]) $($stack:tt)*]
+        $def_ir:tt
+    ) => {
+        $crate::__bt_frontend! {
+            @pop $t $c $m $pool [$($params)*] [$($sb)*] [$($ab)*] [$($ops),*] [$($st),*]
+            [$($od)*] [$($sd)*] [$($build)*] [$($stack)*]
+            {switch $l $s $fod [$($done)*] $def_ir}
         }
     };
 
