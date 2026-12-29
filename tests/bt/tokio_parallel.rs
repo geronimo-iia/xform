@@ -1,30 +1,11 @@
-#![cfg(all(feature = "bt", feature = "tokio"))]
-
-use core::ops::ControlFlow;
 use core::sync::atomic::{AtomicBool, Ordering};
 use core::time::Duration;
 use std::sync::Arc;
 
-use tokio::sync::mpsc;
-use tokio_util::sync::CancellationToken;
 use xform::bt::{BtStatus, Tick};
-use xform::{AsyncTransducer, Describe, StageKind, StopReason, bt, define_btree, xform};
+use xform::{Describe, StageKind, bt, define_btree};
 
-async fn tick_once<T, B, Err>(tree: &mut T, bb: B) -> Result<Tick<B>, Err>
-where
-    T: AsyncTransducer<B, Out = Tick<B>, Err = Err>,
-    B: Send,
-    Err: Send,
-{
-    let mut out = None;
-    let _ = tree
-        .push_async(bb, |t| {
-            out = Some(t);
-            core::future::ready(Ok(ControlFlow::Continue(())))
-        })
-        .await?;
-    Ok(out.expect("behavior tree emits one tick per input"))
-}
+use super::helpers::tick_async_once;
 
 struct DropFlag(Arc<AtomicBool>);
 
@@ -35,116 +16,21 @@ impl Drop for DropFlag {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Mission {
-    dirty: bool,
+struct RaceMission {
     steps: Vec<&'static str>,
     winner: &'static str,
 }
 
-#[tokio::test(start_paused = true)]
-async fn virtual_clock_cooldown_and_delay_async() {
-    let mut tree = bt!(u32 {
-        ["gated"] cooldown(
-            Duration::from_secs(1),
-            ["wait"] delay_async(
-                Duration::from_millis(250),
-                action(|n| {
-                    *n += 1;
-                    BtStatus::Success
-                }),
-            ),
-        )
-    });
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct LeftHalf(u32);
 
-    let t0 = tokio::time::Instant::now();
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct RightHalf(u32);
 
-    // First tick sleeps 250ms, succeeds, and arms the 1s cooldown at t = 250ms.
-    let first = tick_once(&mut tree, 0).await.unwrap();
-    assert_eq!(first, Tick::ok(1));
-    assert_eq!(t0.elapsed(), Duration::from_millis(250));
-
-    // Immediate second tick is rejected by cooldown without incurring the 250ms delay.
-    let second = tick_once(&mut tree, 1).await.unwrap();
-    assert_eq!(second, Tick::fail(1));
-    assert_eq!(t0.elapsed(), Duration::from_millis(250));
-
-    // Advance 999ms: still inside the 1s cooldown window.
-    tokio::time::advance(Duration::from_millis(999)).await;
-    let third = tick_once(&mut tree, 1).await.unwrap();
-    assert_eq!(third, Tick::fail(1));
-
-    // Advance 1ms more (total 1000ms since last success): cooldown expires, delay runs again.
-    tokio::time::advance(Duration::from_millis(1)).await;
-    let fourth = tick_once(&mut tree, 1).await.unwrap();
-    assert_eq!(fourth, Tick::ok(2));
-    assert_eq!(t0.elapsed(), Duration::from_millis(1_500));
-}
-
-#[tokio::test(start_paused = true)]
-async fn timeout_rolls_back_partial_mutations_and_preserves_success() {
-    let mut tree = bt!(Mission, &'static str {
-        ["bounded"] timeout(
-            Duration::from_millis(50),
-            sequence [
-                action(|m| {
-                    m.dirty = true;
-                    m.steps.push("pre");
-                    BtStatus::Success
-                }),
-                try_action_async(|mut m| async move {
-                    if m.winner == "err" {
-                        return Err("boom");
-                    }
-                    let wait = if m.winner == "fast" {
-                        Duration::from_millis(10)
-                    } else {
-                        Duration::from_millis(200)
-                    };
-                    tokio::time::sleep(wait).await;
-                    m.steps.push("post");
-                    Ok(Tick::ok(m))
-                }),
-            ],
-        )
-    });
-
-    // Slow run exceeds 50ms: partial mutations (`dirty = true`, `"pre"`) roll back to snapshot.
-    let t0 = tokio::time::Instant::now();
-    let initial_slow = Mission {
-        dirty: false,
-        steps: vec!["init"],
-        winner: "slow",
-    };
-    let timed_out = tick_once(&mut tree, initial_slow.clone()).await.unwrap();
-    assert_eq!(timed_out, Tick::fail(initial_slow));
-    assert_eq!(t0.elapsed(), Duration::from_millis(50));
-
-    // Fast run finishes in 10ms: mutations are preserved.
-    let initial_fast = Mission {
-        dirty: false,
-        steps: vec!["init"],
-        winner: "fast",
-    };
-    let fast_out = tick_once(&mut tree, initial_fast).await.unwrap();
-    assert_eq!(
-        fast_out,
-        Tick::ok(Mission {
-            dirty: true,
-            steps: vec!["init", "pre", "post"],
-            winner: "fast",
-        })
-    );
-    assert_eq!(t0.elapsed(), Duration::from_millis(60));
-
-    // Fallible error inside timeout propagates cleanly without waiting for deadline.
-    let err_in = Mission {
-        dirty: false,
-        steps: vec!["init"],
-        winner: "err",
-    };
-    let err = tick_once(&mut tree, err_in).await.unwrap_err();
-    assert_eq!(err, "boom");
-    assert_eq!(t0.elapsed(), Duration::from_millis(60));
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Whole {
+    left: LeftHalf,
+    right: RightHalf,
 }
 
 #[tokio::test(start_paused = true)]
@@ -154,7 +40,7 @@ async fn parallel_race_winner_cancels_and_drops_losers_immediately() {
     let slow_flag = Arc::clone(&slow_dropped);
     let med_flag = Arc::clone(&med_dropped);
 
-    let mut tree = bt!(Mission {
+    let mut tree = bt!(RaceMission {
         ["race"] parallel_race([
             ["slow"] action_async(move |mut m| {
                 let flag = Arc::clone(&slow_flag);
@@ -188,10 +74,9 @@ async fn parallel_race_winner_cancels_and_drops_losers_immediately() {
     });
 
     let t0 = tokio::time::Instant::now();
-    let out = tick_once(
+    let out = tick_async_once(
         &mut tree,
-        Mission {
-            dirty: false,
+        RaceMission {
             steps: vec!["start"],
             winner: "",
         },
@@ -202,24 +87,16 @@ async fn parallel_race_winner_cancels_and_drops_losers_immediately() {
     assert_eq!(t0.elapsed(), Duration::from_millis(20));
     assert_eq!(
         out,
-        Tick::ok(Mission {
-            dirty: false,
+        Tick::ok(RaceMission {
             steps: vec!["start", "fast_done"],
             winner: "fast",
         })
     );
-    assert!(
-        slow_dropped.load(Ordering::SeqCst),
-        "slow losing branch must be dropped immediately"
-    );
-    assert!(
-        med_dropped.load(Ordering::SeqCst),
-        "medium losing branch must be dropped immediately"
-    );
+    assert!(slow_dropped.load(Ordering::SeqCst));
+    assert!(med_dropped.load(Ordering::SeqCst));
 
-    // Verify 0-branch, 1-branch, and error-propagating parallel_race forms.
     let mut empty = bt!(u32 { parallel_race([]) });
-    assert_eq!(tick_once(&mut empty, 7).await.unwrap(), Tick::fail(7));
+    assert_eq!(tick_async_once(&mut empty, 7).await.unwrap(), Tick::fail(7));
 
     let mut single = bt!(u32 {
         parallel_race([action(|n| {
@@ -227,7 +104,7 @@ async fn parallel_race_winner_cancels_and_drops_losers_immediately() {
             BtStatus::Success
         })])
     });
-    assert_eq!(tick_once(&mut single, 7).await.unwrap(), Tick::ok(12));
+    assert_eq!(tick_async_once(&mut single, 7).await.unwrap(), Tick::ok(12));
 
     let loser_dropped = Arc::new(AtomicBool::new(false));
     let loser_flag = Arc::clone(&loser_dropped);
@@ -247,20 +124,11 @@ async fn parallel_race_winner_cancels_and_drops_losers_immediately() {
             }),
         ])
     });
-    assert_eq!(tick_once(&mut err_race, 1).await.unwrap_err(), "fast_err");
+    assert_eq!(
+        tick_async_once(&mut err_race, 1).await.unwrap_err(),
+        "fast_err"
+    );
     assert!(loser_dropped.load(Ordering::SeqCst));
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct LeftHalf(u32);
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct RightHalf(u32);
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Whole {
-    left: LeftHalf,
-    right: RightHalf,
 }
 
 #[tokio::test(start_paused = true)]
@@ -295,7 +163,7 @@ async fn parallel_join_lock_free_concurrent_mutation() {
     });
 
     let t0 = tokio::time::Instant::now();
-    let out = tick_once(
+    let out = tick_async_once(
         &mut tree,
         Whole {
             left: LeftHalf(5),
@@ -320,7 +188,6 @@ async fn parallel_join_lock_free_concurrent_mutation() {
 async fn parallel_join_threshold_truth_table_and_errors() {
     use BtStatus::{Failure as F, Running as R, Success as S};
 
-    // Exhaustively verify all 9 (BtStatus, BtStatus) combinations for k = 1 and k = 2.
     let cases = [
         (S, S, S, S),
         (S, F, S, F),
@@ -344,7 +211,7 @@ async fn parallel_join_threshold_truth_table_and_errors() {
             )
         });
         assert_eq!(
-            tick_once(&mut t1, (1, 2)).await.unwrap().status,
+            tick_async_once(&mut t1, (1, 2)).await.unwrap().status,
             expect_k1,
             "k = 1 failed for ({sa:?}, {sb:?})"
         );
@@ -359,13 +226,12 @@ async fn parallel_join_threshold_truth_table_and_errors() {
             )
         });
         assert_eq!(
-            tick_once(&mut t2, (1, 2)).await.unwrap().status,
+            tick_async_once(&mut t2, (1, 2)).await.unwrap().status,
             expect_k2,
             "k = 2 failed for ({sa:?}, {sb:?})"
         );
     }
 
-    // Error propagation from a failing child branch.
     let mut err_join = bt!((u32, u32), &'static str {
         parallel_join(
             2,
@@ -376,7 +242,7 @@ async fn parallel_join_threshold_truth_table_and_errors() {
         )
     });
     assert_eq!(
-        tick_once(&mut err_join, (0, 0)).await.unwrap_err(),
+        tick_async_once(&mut err_join, (0, 0)).await.unwrap_err(),
         "left_err"
     );
 }
@@ -407,47 +273,6 @@ fn parallel_join_gt_two_k_panics() {
             bt!(u32 { action(|_| BtStatus::Success) }),
         )
     });
-}
-
-#[tokio::test]
-async fn run_channel_preempts_retry_until_success_under_10ms() {
-    let retry_bt = bt!(u32 {
-        ["retry_loop"] retry_until_success(
-            ["long_wait"] delay_async(
-                Duration::from_secs(10),
-                action(|n| {
-                    *n += 1;
-                    BtStatus::Failure
-                }),
-            ),
-        )
-    });
-
-    let pipeline = xform!(u32 {
-        ["pass"] map(|x| x) =>
-        ["bt"] pipe_async(retry_bt) =>
-    });
-
-    let (in_tx, in_rx) = mpsc::channel(4);
-    let (out_tx, _out_rx) = mpsc::channel(4);
-    let cancel = CancellationToken::new();
-
-    let driver = tokio::spawn(pipeline.run_channel(in_rx, out_tx, cancel.clone()));
-
-    in_tx.send(1).await.unwrap();
-    // Let the actor pick up the item and enter the 10-second `delay_async` inside `retry_until_success`.
-    tokio::time::sleep(Duration::from_millis(5)).await;
-
-    let cancel_start = std::time::Instant::now();
-    cancel.cancel();
-    let reason = driver.await.unwrap();
-    let elapsed = cancel_start.elapsed();
-
-    assert_eq!(reason, StopReason::Cancelled);
-    assert!(
-        elapsed < Duration::from_millis(10),
-        "expected cancellation in < 10ms, took {elapsed:?}"
-    );
 }
 
 define_btree! {
@@ -504,7 +329,7 @@ async fn define_btree_and_describe_for_tokio_nodes() {
     assert!(mermaid.contains("parallel_race"));
     assert!(mermaid.contains("delay_async"));
 
-    let out = tick_once(
+    let out = tick_async_once(
         &mut tree,
         Whole {
             left: LeftHalf(1),
@@ -520,34 +345,4 @@ async fn define_btree_and_describe_for_tokio_nodes() {
             right: RightHalf(4),
         })
     );
-}
-
-mod no_prelude_tokio_hygiene {
-    #![no_implicit_prelude]
-
-    #[allow(dead_code)]
-    pub fn build() -> impl ::xform::AsyncTransducer<
-        (u32, u32),
-        Out = ::xform::bt::Tick<(u32, u32)>,
-        Err = ::core::convert::Infallible,
-    > + ::xform::Describe {
-        ::xform::bt!((u32, u32) {
-            ["t"] timeout(
-                ::core::time::Duration::from_millis(50),
-                ["r"] parallel_race([
-                    ["d"] delay_async(
-                        ::core::time::Duration::from_millis(10),
-                        action(|_| ::xform::bt::BtStatus::Success),
-                    ),
-                    ["j"] parallel_join(
-                        1,
-                        |(a, b)| (a, b),
-                        |a, b| (a, b),
-                        ::xform::bt!(u32 { action(|_| ::xform::bt::BtStatus::Success) }),
-                        ::xform::bt!(u32 { action(|_| ::xform::bt::BtStatus::Failure) }),
-                    ),
-                ]),
-            )
-        })
-    }
 }
