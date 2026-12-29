@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-29
+
 ### Added
 
 - Compile-time loop-fused `xform!` and `define_transducer!` Stage-IR macro compiler producing flat `Fused<Ops, State>` state machines under `#![no_std]` + `alloc`, `#![forbid(unsafe_code)]`, and zero default external dependencies
@@ -19,12 +21,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Behavior tree leaves (`condition`, `action`, `try_action`, `action_async`, `try_action_async`, `sub`, `sub_async`), composites (`sequence`, `sequence_mem`, `sequence_threshold`, `fallback`/`selector`, `fallback_mem`, `random_fallback`, `decision`, `guard`, `switch`), decorators/loops (`invert`, `force_success`, `force_failure`, `run_once`, `cooldown`, `retry`, `retry_ticks`, `retry_until_success`, `retry_until_failure`, `repeat_n`, `repeat_while`, `repeat_until`, `do_while`), and Tokio async nodes (`delay_async`, snapshot-rollback `timeout`, `parallel_race`, lock-free `parallel_join`)
 - Automatic `Describe` (`PipelineDescriptor`, `StageDescriptor`, `StageKind`) with `to_tree_string()`, `to_mermaid()`, optional `serde` serialization, and optional `tracing` hooks on labeled stages/nodes and fallible errors
 - Convenience `all` feature flag enabling `std`, `bt`, `futures`, `tokio`, `serde`, and `tracing`
-- User guides in `docs/guides/` (including Behavior Trees), macro compiler internals in `docs/macros/`, runnable examples `01_sync_push_pull` through `07_futures_stream`, and Criterion benchmarks (`benches/fusion_bench.rs`)
+- User guides in `docs/guides/` (including Behavior Trees), macro and behavior tree compiler internals in `docs/macros/`, `SECURITY.md`, runnable examples `01_sync_push_pull` through `07_futures_stream`, and Criterion benchmarks (`benches/fusion_bench.rs`)
 
 ### Changed
 
 - Upgraded crate to Rust 2024 edition (MSRV `1.100`) and bumped package version to `0.2.0`
 - Untracked `Cargo.lock` and added `/Cargo.lock` to `.gitignore`
 
-[Unreleased]: https://github.com/geronimo-iia/xform/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/geronimo-iia/xform/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/geronimo-iia/xform/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/geronimo-iia/xform/releases/tag/v0.1.0
