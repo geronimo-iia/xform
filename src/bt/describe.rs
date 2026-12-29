@@ -28,6 +28,18 @@ macro_rules! __bt_describe {
             ($crate::__xform_slot!($self.0.state, $sd)).0
         ))
     };
+    (@detail $self:ident, $od:tt, $sd:tt, ops_delay) => {
+        ::core::option::Option::Some($crate::__private::format!(
+            "delay = {:?}",
+            $crate::__xform_slot!($self.0.ops, $od)
+        ))
+    };
+    (@detail $self:ident, $od:tt, $sd:tt, ops_timeout) => {
+        ::core::option::Option::Some($crate::__private::format!(
+            "timeout = {:?}",
+            $crate::__xform_slot!($self.0.ops, $od)
+        ))
+    };
 
     // =========================================================================
     // RECURSIVE NODE DESCRIPTORS
@@ -94,6 +106,37 @@ macro_rules! __bt_describe {
             kind: $crate::StageKind::Composite,
             detail: ::core::option::Option::None,
             children: __children,
+        }
+    }};
+
+    (@node $self:ident {race $l:tt $s:literal [$($od:tt)*]}) => {{
+        let mut __children = $crate::__private::Vec::new();
+        $(
+            ::core::iter::Extend::extend(
+                &mut __children,
+                $crate::Describe::describe(&($crate::__xform_slot!($self.0.ops, $od))).stages,
+            );
+        )*
+        $crate::StageDescriptor {
+            operator: $crate::__private::Cow::Borrowed($s),
+            label: $crate::__xform_describe!(@opt_cow_label $l),
+            kind: $crate::StageKind::Composite,
+            detail: ::core::option::Option::None,
+            children: __children,
+        }
+    }};
+
+    (@node $self:ident {pjoin $l:tt $s:literal $od:tt}) => {{
+        let __pj = &($crate::__xform_slot!($self.0.ops, $od));
+        $crate::StageDescriptor {
+            operator: $crate::__private::Cow::Borrowed($s),
+            label: $crate::__xform_describe!(@opt_cow_label $l),
+            kind: $crate::StageKind::Composite,
+            detail: ::core::option::Option::Some($crate::__private::format!(
+                "k = {}",
+                $crate::bt::BtParallelJoinDispatch::threshold(__pj)
+            )),
+            children: $crate::bt::BtParallelJoinDispatch::describe_children(__pj),
         }
     }};
 }

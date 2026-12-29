@@ -13,10 +13,17 @@ mod define;
 mod describe;
 mod frontend;
 mod nodes;
+#[cfg(feature = "tokio")]
+mod tokio_ops;
 mod types;
 
 #[doc(hidden)]
 pub use builder::{BtBuilder, BtKeyDispatch, make_bt_async, make_bt_sync};
+#[cfg(feature = "tokio")]
+#[doc(hidden)]
+pub use tokio_ops::{
+    BtParallelJoin, BtParallelJoinDispatch, bt_race_2, bt_sleep, bt_tick_async, bt_timeout,
+};
 pub use types::{BtStatus, Tick};
 
 /// Compiles an inline Behavior Tree over a typed blackboard `B` into a flat transducer
@@ -24,8 +31,9 @@ pub use types::{BtStatus, Tick};
 ///
 /// Trees containing only synchronous nodes automatically implement **both**
 /// [`SyncTransducer<B, Out = Tick<B>>`](crate::SyncTransducer) and
-/// [`AsyncTransducer<B, Out = Tick<B>>`](crate::AsyncTransducer). Trees containing
-/// `action_async`, `try_action_async`, or `sub_async` implement
+/// [`AsyncTransducer<B, Out = Tick<B>>`](crate::AsyncTransducer). Trees containing async leaves
+/// (`action_async`, `try_action_async`, `sub_async`) or Tokio timing/concurrency nodes
+/// (`delay_async`, `timeout`, `parallel_race`, `parallel_join`) implement
 /// [`AsyncTransducer<B, Out = Tick<B>>`](crate::AsyncTransducer). Every compiled tree also
 /// implements [`Describe`](crate::Describe).
 ///

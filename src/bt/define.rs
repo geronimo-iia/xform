@@ -38,7 +38,7 @@ macro_rules! define_btree {
     ) => {
         $crate::__bt_frontend! {
             @entry (define_fn [$(#[$meta])*] ($vis) $name ( $($arg : $arg_ty),* ) ($bb_ty) ($err_ty) { $($body)* })
-            () sync_and_async $($body)*
+            (($bb_ty), ($err_ty)) sync_and_async $($body)*
         }
     };
 
@@ -51,7 +51,7 @@ macro_rules! define_btree {
     ) => {
         $crate::__bt_frontend! {
             @entry (define_fn [$(#[$meta])*] ($vis) $name ( $($arg : $arg_ty),* ) ($bb_ty) (::core::convert::Infallible) { $($body)* })
-            () sync_and_async $($body)*
+            (($bb_ty), (::core::convert::Infallible)) sync_and_async $($body)*
         }
     };
 
@@ -90,7 +90,7 @@ macro_rules! define_btree {
     ) => {
         $crate::__bt_frontend! {
             @entry (define_struct [$(#[$meta])*] ($vis) $name ( $($arg : $arg_ty),* ) ($bb_ty) ($err_ty) { $($body)* })
-            () sync_and_async $($body)*
+            (($bb_ty), ($err_ty)) sync_and_async $($body)*
         }
     };
 
@@ -103,7 +103,7 @@ macro_rules! define_btree {
     ) => {
         $crate::__bt_frontend! {
             @entry (define_struct [$(#[$meta])*] ($vis) $name ( $($arg : $arg_ty),* ) ($bb_ty) (::core::convert::Infallible) { $($body)* })
-            () sync_and_async $($body)*
+            (($bb_ty), (::core::convert::Infallible)) sync_and_async $($body)*
         }
     };
 
@@ -115,7 +115,7 @@ macro_rules! define_btree {
     ) => {
         $crate::__bt_frontend! {
             @entry (define_struct [$(#[$meta])*] ($vis) $name () ($bb_ty) ($err_ty) { $($body)* })
-            () sync_and_async $($body)*
+            (($bb_ty), ($err_ty)) sync_and_async $($body)*
         }
     };
 
@@ -127,7 +127,7 @@ macro_rules! define_btree {
     ) => {
         $crate::__bt_frontend! {
             @entry (define_struct [$(#[$meta])*] ($vis) $name () ($bb_ty) (::core::convert::Infallible) { $($body)* })
-            () sync_and_async $($body)*
+            (($bb_ty), (::core::convert::Infallible)) sync_and_async $($body)*
         }
     };
 

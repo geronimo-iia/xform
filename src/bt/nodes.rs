@@ -146,6 +146,144 @@ macro_rules! __bt_nodes {
     };
 
     // =========================================================================
+    // TOKIO ASYNC TIMERS & CONCURRENT COMPOSITES (`delay_async`, `timeout`, `parallel_*`)
+    // =========================================================================
+    (
+        @walk $t:tt $c:tt $_m:ident $pool:tt
+        [$($params:ident)*] [$($sb:tt)*] [$($ab:tt)*]
+        [$($ops:ty),* $(,)?] [$($st:ty),* $(,)?]
+        [$($od:tt)*] [$($sd:tt)*] [$($build:tt)*] [$($stack:tt)*]
+        [($($l:literal)?) delay_async($dur:expr, $([$cl:literal])? $cop:ident $cargs:tt $(,)?)]
+    ) => {
+        $crate::__bt_frontend! {
+            @walk $t $c async_only $pool [$($params)*] [$($sb)*] [$($ab)*]
+            [$($ops,)* ::core::time::Duration] [$($st),*]
+            [$($od)* o] [$($sd)*] [$($build)* (duration ($dur))]
+            [(unary ($($l)?) "delay_async" delay_async ops_delay [$($od)*] []) $($stack)*]
+            [($($cl)?) $cop $cargs]
+        }
+    };
+
+    (
+        @walk $t:tt $c:tt $_m:ident $pool:tt
+        [$($params:ident)*] [$($sb:tt)*] [$($ab:tt)*]
+        [$($ops:ty),* $(,)?] [$($st:ty),* $(,)?]
+        [$($od:tt)*] [$($sd:tt)*] [$($build:tt)*] [$($stack:tt)*]
+        [($($l:literal)?) timeout($dur:expr, $([$cl:literal])? $cop:ident $cargs:tt $(,)?)]
+    ) => {
+        $crate::__bt_frontend! {
+            @walk $t $c async_only $pool
+            [$($params)*] [$($sb)*] [$($ab)* __Bb: ::core::clone::Clone,]
+            [$($ops,)* ::core::time::Duration] [$($st),*]
+            [$($od)* o] [$($sd)*] [$($build)* (duration ($dur))]
+            [(unary ($($l)?) "timeout" timeout ops_timeout [$($od)*] []) $($stack)*]
+            [($($cl)?) $cop $cargs]
+        }
+    };
+
+    (
+        @walk $t:tt $c:tt $_m:ident [($F:ident, $T:ident, $U:ident) $($pool:tt)*]
+        [$($params:ident)*] [$($sb:tt)*] [$($ab:tt)*]
+        [$($ops:ty),* $(,)?] [$($st:ty),* $(,)?]
+        [$($od:tt)*] [$($sd:tt)*] [$($build:tt)*] [$($stack:tt)*]
+        [($($l:literal)?) parallel_join($k:expr, $split:expr, $merge:expr, $a:expr, $b:expr $(,)?)]
+    ) => {
+        $crate::__bt_frontend! {
+            @pop $t $c async_only [$($pool)*]
+            [$($params)* $F]
+            [$($sb)*]
+            [$($ab)* $F: $crate::bt::BtParallelJoinDispatch<__Bb, __Err>,]
+            [$($ops,)* $F] [$($st),*]
+            [$($od)* o] [$($sd)*]
+            [$($build)* (parallel_join ($k, $split, $merge, $a, $b))]
+            [$($stack)*]
+            {pjoin ($($l)?) "parallel_join" [$($od)*]}
+        }
+    };
+
+    (
+        @walk $t:tt $c:tt $_m:ident $pool:tt
+        [$($params:ident)*] [$($sb:tt)*] [$($ab:tt)*]
+        [$($ops:ty),* $(,)?] [$($st:ty),* $(,)?]
+        [$($od:tt)*] [$($sd:tt)*] [$($build:tt)*] [$($stack:tt)*]
+        [($($l:literal)?) parallel_race([$( $([$bl:literal])? $bop:ident $ba:tt ),* $(,)?] $(,)?)]
+    ) => {
+        $crate::__bt_nodes! {
+            @race_collect $t $c $pool
+            [$($params)*] [$($sb)*] [$($ab)* __Bb: ::core::clone::Clone,]
+            [$($ops),*] [$($st),*]
+            [$($od)*] [$($sd)*] [$($build)*] [$($stack)*]
+            ($($l)?) []
+            [$( [($($bl)?) $bop $ba] )*]
+        }
+    };
+    (
+        @walk $t:tt $c:tt $_m:ident $pool:tt
+        [$($params:ident)*] [$($sb:tt)*] [$($ab:tt)*]
+        [$($ops:ty),* $(,)?] [$($st:ty),* $(,)?]
+        [$($od:tt)*] [$($sd:tt)*] [$($build:tt)*] [$($stack:tt)*]
+        [($($l:literal)?) parallel_race [$( $([$bl:literal])? $bop:ident $ba:tt ),* $(,)?]]
+    ) => {
+        $crate::__bt_nodes! {
+            @race_collect $t $c $pool
+            [$($params)*] [$($sb)*] [$($ab)* __Bb: ::core::clone::Clone,]
+            [$($ops),*] [$($st),*]
+            [$($od)*] [$($sd)*] [$($build)*] [$($stack)*]
+            ($($l)?) []
+            [$( [($($bl)?) $bop $ba] )*]
+        }
+    };
+
+    (
+        @race_collect $t:tt $c:tt $pool:tt
+        [$($params:ident)*] [$($sb:tt)*] [$($ab:tt)*]
+        [$($ops:ty),* $(,)?] [$($st:ty),* $(,)?]
+        [$($od:tt)*] [$($sd:tt)*] [$($build:tt)*] [$($stack:tt)*]
+        $l:tt [$($b_ods:tt)*]
+        []
+    ) => {
+        $crate::__bt_frontend! {
+            @pop $t $c async_only $pool
+            [$($params)*] [$($sb)*] [$($ab)*]
+            [$($ops),*] [$($st),*]
+            [$($od)*] [$($sd)*] [$($build)*] [$($stack)*]
+            {race $l "parallel_race" [$($b_ods)*]}
+        }
+    };
+    (
+        @race_collect $t:tt (($bb_ty:ty), ($err_ty:ty)) [($F:ident, $T:ident, $U:ident) $($pool:tt)*]
+        [$($params:ident)*] [$($sb:tt)*] [$($ab:tt)*]
+        [$($ops:ty),* $(,)?] [$($st:ty),* $(,)?]
+        [$($od:tt)*] [$($sd:tt)*] [$($build:tt)*] [$($stack:tt)*]
+        $l:tt [$($b_ods:tt)*]
+        [[($($bl:literal)?) $bop:ident $ba:tt] $($rest:tt)*]
+    ) => {
+        $crate::__bt_nodes! {
+            @race_collect $t (($bb_ty), ($err_ty)) [$($pool)*]
+            [$($params)* $F] [$($sb)*]
+            [$($ab)* $F: $crate::AsyncTransducer<__Bb, Out = $crate::bt::Tick<__Bb>, Err = __Err> + $crate::Describe,]
+            [$($ops,)* $F] [$($st),*]
+            [$($od)* o] [$($sd)*]
+            [$($build)* (sub_async ($crate::__bt_internal!(@entry_async ($bb_ty), ($err_ty), $([$bl])? $bop $ba)))]
+            [$($stack)*]
+            $l [$($b_ods)* [$($od)*]]
+            [$($rest)*]
+        }
+    };
+    (
+        @race_collect $t:tt $c:tt []
+        [$($params:ident)*] [$($sb:tt)*] [$($ab:tt)*]
+        [$($ops:ty),* $(,)?] [$($st:ty),* $(,)?]
+        [$($od:tt)*] [$($sd:tt)*] [$($build:tt)*] [$($stack:tt)*]
+        $l:tt [$($b_ods:tt)*]
+        [$_next:tt $($rest:tt)*]
+    ) => {
+        ::core::compile_error!(
+            "bt!: single behavior tree exceeded 64 closure/subtree slots; split subtrees with `sub(...)` or `sub_async(...)`"
+        )
+    };
+
+    // =========================================================================
     // PREDICATE-GATED UNARY DECORATORS (`guard`, `repeat_while`, `repeat_until`, `do_while`)
     // =========================================================================
     (

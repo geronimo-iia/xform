@@ -343,7 +343,7 @@ macro_rules! __bt_frontend {
 
     (
         @pop (define_fn [$($meta:tt)*] ($vis:vis) $name:ident ($($args:tt)*) ($bb_ty:ty) ($err_ty:ty) { $($body:tt)* })
-        () $m:ident $pool:tt
+        $_c:tt $m:ident $pool:tt
         [$($params:ident)*] [$($sb:tt)*] [$($ab:tt)*]
         [$($ops:ty),* $(,)?] [$($st:ty),* $(,)?]
         [$($od:tt)*] [$($sd:tt)*] [$($build:tt)*]
@@ -357,7 +357,7 @@ macro_rules! __bt_frontend {
 
     (
         @pop (define_struct [$($meta:tt)*] ($vis:vis) $name:ident ($($args:tt)*) ($bb_ty:ty) ($err_ty:ty) { $($body:tt)* })
-        () $m:ident $pool:tt
+        $_c:tt $m:ident $pool:tt
         [$($params:ident)*] [$($sb:tt)*] [$($ab:tt)*]
         [$($ops:ty),* $(,)?] [$($st:ty),* $(,)?]
         [$($od:tt)*] [$($sd:tt)*] [$($build:tt)*]

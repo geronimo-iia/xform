@@ -63,6 +63,8 @@ pub use traits::{AsyncTransducer, StepFlow, SyncTransducer};
 pub mod __private {
     #[cfg(feature = "bt")]
     pub use crate::bt::{BtBuilder, make_bt_async, make_bt_sync};
+    #[cfg(all(feature = "bt", feature = "tokio"))]
+    pub use crate::bt::{bt_race_2, bt_sleep, bt_tick_async, bt_timeout};
     pub use crate::compose::{Piped, Then};
     pub use crate::describe::{trace_stage_enter, trace_stage_error};
     #[cfg(feature = "std")]

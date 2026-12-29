@@ -263,6 +263,54 @@ impl<B, Err, Ops, State> BtBuilder<B, Err, Ops, State> {
         }
     }
 
+    #[cfg(feature = "tokio")]
+    #[inline(always)]
+    #[allow(clippy::inline_always)]
+    pub fn duration(
+        self,
+        dur: core::time::Duration,
+    ) -> BtBuilder<B, Err, (Ops, core::time::Duration), State> {
+        BtBuilder {
+            ops: (self.ops, dur),
+            state: self.state,
+            _marker: PhantomData,
+        }
+    }
+
+    /// Records a validated `parallel_join(k, split, merge, a, b)` node.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `k` is not `1` or `2`.
+    #[cfg(feature = "tokio")]
+    #[track_caller]
+    #[inline(always)]
+    #[allow(clippy::inline_always)]
+    pub fn parallel_join<B1, B2, S, M, A, Br>(
+        self,
+        k: usize,
+        split: S,
+        merge: M,
+        a: A,
+        b: Br,
+    ) -> BtBuilder<B, Err, (Ops, super::BtParallelJoin<B1, B2, S, M, A, Br>), State>
+    where
+        B: Send,
+        Err: Send,
+        B1: Send,
+        B2: Send,
+        S: FnMut(B) -> (B1, B2) + Send,
+        M: FnMut(B1, B2) -> B + Send,
+        A: AsyncTransducer<B1, Out = Tick<B1>, Err = Err> + Describe,
+        Br: AsyncTransducer<B2, Out = Tick<B2>, Err = Err> + Describe,
+    {
+        BtBuilder {
+            ops: (self.ops, super::BtParallelJoin::new(k, split, merge, a, b)),
+            state: self.state,
+            _marker: PhantomData,
+        }
+    }
+
     #[inline(always)]
     #[allow(clippy::inline_always)]
     pub fn finish(self) -> Fused<Ops::Out, State::Out>

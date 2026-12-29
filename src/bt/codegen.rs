@@ -486,4 +486,18 @@ macro_rules! __bt_codegen {
         );
         $crate::__bt_codegen!(@eval_switch $exec $self $bb __arm_idx (0usize) [$($arm)*] $def)
     }};
+
+    // Delegate Tokio-specific async IR nodes to `__bt_codegen_tokio!`
+    (@eval async $self:ident $bb:ident {unary $l:tt $s:literal delay_async $dt:ident $od:tt $sd:tt $child:tt}) => {
+        $crate::__bt_codegen_tokio!(@eval $self $bb {unary $l $s delay_async $dt $od $sd $child})
+    };
+    (@eval async $self:ident $bb:ident {unary $l:tt $s:literal timeout $dt:ident $od:tt $sd:tt $child:tt}) => {
+        $crate::__bt_codegen_tokio!(@eval $self $bb {unary $l $s timeout $dt $od $sd $child})
+    };
+    (@eval async $self:ident $bb:ident {race $l:tt $s:literal $ods:tt}) => {
+        $crate::__bt_codegen_tokio!(@eval $self $bb {race $l $s $ods})
+    };
+    (@eval async $self:ident $bb:ident {pjoin $l:tt $s:literal $od:tt}) => {
+        $crate::__bt_codegen_tokio!(@eval $self $bb {pjoin $l $s $od})
+    };
 }
