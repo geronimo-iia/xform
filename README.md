@@ -190,7 +190,7 @@ xform = { version = "0.2", default-features = false, features = ["alloc"] }
 ## Documentation
 
 - [User Guides](docs/guides/README.md) — Getting started, execution modes, operators, async pipelines, composition, error handling, `no_std`, and behavior trees.
-- [Macro Compiler Internals](docs/macros/README.md) — Stage IR architecture, codegen engines, `macro_rules!` patterns, and adding operators.
+- [Macro Compiler Internals](docs/macros/README.md) — Stage IR architecture, codegen engines, `macro_rules!` patterns, adding operators, and the behavior tree compiler.
 
 ## Examples
 

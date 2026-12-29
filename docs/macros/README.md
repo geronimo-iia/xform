@@ -8,6 +8,7 @@
 2. [Codegen engines and introspection](02-codegen-engines.md) — shared per-item evaluation, unified sync/async push engine, pull iterator engine, `Describe`, and `define_transducer!`.
 3. [Rust `macro_rules!` patterns](03-macro-rules-patterns.md) — mixed-site hygiene, follow-set and delimiter rules, zero-recursion repetitions, recursion-limit budgeting, `Send` borrow scoping, and `trybuild` diagnostics.
 4. [Adding an operator](04-adding-an-operator.md) — step-by-step walkthrough with `dedup_by` and the verification suite.
+5. [Behavior tree compiler](05-behavior-tree-compiler.md) — stack-based pre-order Tree IR, `BtSwitch`/`BtParallelJoin` type erasure, disjoint `parallel_race` borrows, and snapshot `timeout`.
 
 ## Compiler pipeline
 
