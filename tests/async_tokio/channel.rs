@@ -402,3 +402,96 @@ async fn chunk_timeout_through_then_async_and_pipe_async_in_run_channel() {
     assert_eq!(out_rx.recv().await, None);
     assert_eq!(task.await.unwrap(), StopReason::UpstreamClosed);
 }
+
+#[tokio::test]
+async fn run_channel_empty_upstream_flushes_reduce_and_precancelled_never_pulls() {
+    // Empty upstream flushes `reduce(init)` and exits with `UpstreamClosed`.
+    let (in_tx, in_rx) = mpsc::channel::<u32>(4);
+    let (out_tx, mut out_rx) = mpsc::channel(4);
+    drop(in_tx);
+
+    let reason = xform!(u32 {
+        reduce(77_u32, |acc, x| *acc += x) =>
+    })
+    .run_channel(in_rx, out_tx, CancellationToken::new())
+    .await;
+    assert_eq!(reason, StopReason::UpstreamClosed);
+    assert_eq!(out_rx.recv().await, Some(Ok(77)));
+    assert_eq!(out_rx.recv().await, None);
+
+    // Pre-cancelled token exits immediately without consuming buffered items from `rx`.
+    let (in_tx, in_rx) = mpsc::channel::<u32>(4);
+    let (out_tx, mut out_rx) = mpsc::channel(4);
+    in_tx.send(1).await.unwrap();
+    let cancel = CancellationToken::new();
+    cancel.cancel();
+
+    let reason = xform!(u32 {
+        map(|_| panic!("must not process item when pre-cancelled")) =>
+    })
+    .run_channel(in_rx, out_tx, cancel)
+    .await;
+    assert_eq!(reason, StopReason::Cancelled);
+    assert_eq!(out_rx.recv().await, None);
+}
+
+#[tokio::test]
+async fn run_channel_flush_error_and_downstream_drop_during_flush() {
+    // Error raised during final `flush_async` forwards Err and returns `StopReason::Failed`.
+    let flush_err_pipe = xform!(u32, &'static str {
+        chunk(4) =>
+        and_then_async(|batch| async move {
+            if batch.len() < 4 {
+                Err("flush_failed")
+            } else {
+                Ok(batch.into_iter().sum::<u32>())
+            }
+        }) =>
+    });
+    let (in_tx, in_rx) = mpsc::channel(8);
+    let (out_tx, mut out_rx) = mpsc::channel(8);
+    for v in [1_u32, 2, 3, 4, 5] {
+        in_tx.send(v).await.unwrap();
+    }
+    drop(in_tx);
+
+    let reason = flush_err_pipe
+        .run_channel(in_rx, out_tx, CancellationToken::new())
+        .await;
+    assert_eq!(reason, StopReason::Failed);
+    assert_eq!(out_rx.recv().await, Some(Ok(10)));
+    assert_eq!(out_rx.recv().await, Some(Err("flush_failed")));
+    assert_eq!(out_rx.recv().await, None);
+
+    // Downstream receiver dropped before/during `flush_async` returns `DownstreamClosed`.
+    let (in_tx, in_rx) = mpsc::channel(4);
+    let (out_tx, out_rx) = mpsc::channel(4);
+    in_tx.send(10_u32).await.unwrap();
+    drop(in_tx);
+    drop(out_rx);
+
+    let reason = xform!(u32 {
+        chunk(4) =>
+    })
+    .run_channel(in_rx, out_tx, CancellationToken::new())
+    .await;
+    assert_eq!(reason, StopReason::DownstreamClosed);
+
+    // `flat_map => and_then_async` failing mid-expansion forwards Err and returns `Failed`.
+    let (in_tx, in_rx) = mpsc::channel(4);
+    let (out_tx, mut out_rx) = mpsc::channel(8);
+    in_tx.send(1_u32).await.unwrap();
+    drop(in_tx);
+    let reason = xform!(u32, &'static str {
+        flat_map(|x| [x, x + 1, x + 2]) =>
+        and_then_async(|v| async move {
+            if v == 2 { Err("mid_fan_out") } else { Ok(v * 10) }
+        }) =>
+    })
+    .run_channel(in_rx, out_tx, CancellationToken::new())
+    .await;
+    assert_eq!(reason, StopReason::Failed);
+    assert_eq!(out_rx.recv().await, Some(Ok(10)));
+    assert_eq!(out_rx.recv().await, Some(Err("mid_fan_out")));
+    assert_eq!(out_rx.recv().await, None);
+}

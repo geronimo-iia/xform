@@ -7,6 +7,9 @@ extern crate std;
 #[path = "differential/helpers.rs"]
 mod helpers;
 
+#[path = "differential/border_cases.rs"]
+mod border_cases;
+
 #[path = "differential/slicing.rs"]
 mod slicing;
 

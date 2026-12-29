@@ -42,11 +42,11 @@ macro_rules! __bt_frontend {
         }
     };
     (@entry $target:tt $ctx:tt $init_mode:ident $($bad:tt)+) => {
-        ::core::compile_error!(::core::concat!(
+        ::core::compile_error! { ::core::concat!(
             "bt!: unrecognized behavior tree syntax near `",
             ::core::stringify!($($bad)+),
             "`"
-        ));
+        ) }
     };
 
     // =========================================================================

@@ -1,0 +1,10 @@
+error: bt!: unknown behavior tree node or invalid arguments: `bogus_bt_node (|x| x)`
+ --> tests/compile_fail_bt/unknown_node.rs:4:17
+  |
+4 |       let _tree = bt!(u32 {
+  |  _________________^
+5 | |         bogus_bt_node(|x| x)
+6 | |     });
+  | |______^
+  |
+  = note: this error originates in the macro `$crate::__bt_nodes` which comes from the expansion of the macro `bt` (in Nightly builds, run with -Z macro-backtrace for more info)

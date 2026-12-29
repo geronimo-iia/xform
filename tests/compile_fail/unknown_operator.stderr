@@ -1,0 +1,10 @@
+error: xform!: unknown operator or invalid arguments: `bogus_operator (|x| x)`
+ --> tests/compile_fail/unknown_operator.rs:4:17
+  |
+4 |       let _pipe = xform!(u32 {
+  |  _________________^
+5 | |         bogus_operator(|x| x) =>
+6 | |     });
+  | |______^
+  |
+  = note: this error originates in the macro `$crate::__xform_frontend` which comes from the expansion of the macro `xform` (in Nightly builds, run with -Z macro-backtrace for more info)

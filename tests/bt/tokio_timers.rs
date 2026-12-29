@@ -161,3 +161,143 @@ async fn run_channel_preempts_retry_until_success_under_10ms() {
         "expected cancellation in < 10ms, took {elapsed:?}"
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn zero_duration_delay_and_timeout_and_nested_timeout_rollback() {
+    // `delay_async(Duration::ZERO, ...)` completes at 0ms elapsed.
+    let mut zero_delay = bt!(u32 {
+        delay_async(Duration::ZERO, action(|x| {
+            *x += 1;
+            BtStatus::Success
+        }))
+    });
+    let t0 = tokio::time::Instant::now();
+    assert_eq!(
+        tick_async_once(&mut zero_delay, 4).await.unwrap(),
+        Tick::ok(5)
+    );
+    assert_eq!(t0.elapsed(), Duration::ZERO);
+
+    // `timeout(Duration::ZERO, ...)` rolls back a suspended async child to its snapshot.
+    let mut zero_to = bt!(Mission {
+        timeout(
+            Duration::ZERO,
+            sequence [
+                action(|m| {
+                    m.dirty = true;
+                    BtStatus::Success
+                }),
+                delay_async(Duration::from_millis(1), action(|_| BtStatus::Success)),
+            ],
+        )
+    });
+    let clean = Mission {
+        dirty: false,
+        steps: vec!["clean"],
+        winner: "",
+    };
+    assert_eq!(
+        tick_async_once(&mut zero_to, clean.clone()).await.unwrap(),
+        Tick::fail(clean.clone())
+    );
+
+    // Nested `timeout(outer, sequence [step1, fallback [timeout(inner, slow), step2]])`:
+    // inner timeout rolls back inner partial mutation while outer step1 + step2 survive.
+    let mut nested = bt!(Mission {
+        timeout(
+            Duration::from_millis(100),
+            sequence [
+                action(|m| {
+                    m.steps.push("outer_pre");
+                    BtStatus::Success
+                }),
+                fallback [
+                    timeout(
+                        Duration::from_millis(10),
+                        sequence [
+                            action(|m| {
+                                m.dirty = true;
+                                m.steps.push("inner_dirty");
+                                BtStatus::Success
+                            }),
+                            delay_async(Duration::from_millis(50), action(|_| BtStatus::Success)),
+                        ],
+                    ),
+                    action(|m| {
+                        m.steps.push("recovered");
+                        BtStatus::Success
+                    }),
+                ],
+            ],
+        )
+    });
+    let out = tick_async_once(&mut nested, clean).await.unwrap();
+    assert_eq!(
+        out,
+        Tick::ok(Mission {
+            dirty: false,
+            steps: vec!["clean", "outer_pre", "recovered"],
+            winner: "",
+        })
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn timeout_wrapping_parallel_race_drops_all_branches_and_restores_snapshot() {
+    use core::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+
+    struct Guard(Arc<AtomicBool>);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::SeqCst);
+        }
+    }
+
+    let d1 = Arc::new(AtomicBool::new(false));
+    let d2 = Arc::new(AtomicBool::new(false));
+    let d1_c = Arc::clone(&d1);
+    let d2_c = Arc::clone(&d2);
+
+    let mut tree = bt!(Mission {
+        timeout(
+            Duration::from_millis(20),
+            parallel_race([
+                action_async(move |mut m| {
+                    let f = Arc::clone(&d1_c);
+                    async move {
+                        let _g = Guard(f);
+                        m.dirty = true;
+                        tokio::time::sleep(Duration::from_millis(100)).await;
+                        (m, BtStatus::Success)
+                    }
+                }),
+                action_async(move |mut m| {
+                    let f = Arc::clone(&d2_c);
+                    async move {
+                        let _g = Guard(f);
+                        m.winner = "b2";
+                        tokio::time::sleep(Duration::from_millis(200)).await;
+                        (m, BtStatus::Success)
+                    }
+                }),
+            ]),
+        )
+    });
+
+    let init = Mission {
+        dirty: false,
+        steps: vec!["init"],
+        winner: "none",
+    };
+    let res = tick_async_once(&mut tree, init.clone()).await.unwrap();
+    assert_eq!(res, Tick::fail(init));
+    assert!(
+        d1.load(Ordering::SeqCst),
+        "branch 1 must be dropped on timeout"
+    );
+    assert!(
+        d2.load(Ordering::SeqCst),
+        "branch 2 must be dropped on timeout"
+    );
+}

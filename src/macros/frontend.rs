@@ -17,11 +17,11 @@ macro_rules! __xform_frontend {
         }
     };
     (@parse $target:tt $ctx:tt $init_mode:ident $($bad:tt)+) => {
-        ::core::compile_error!(::core::concat!(
+        ::core::compile_error! { ::core::concat!(
             "xform!: unrecognized pipeline stage syntax near `",
             ::core::stringify!($($bad)+),
             "`"
-        ));
+        ) }
     };
 
     // =========================================================================
@@ -150,11 +150,11 @@ macro_rules! __xform_frontend {
 
     // --- Unknown operator or invalid arity diagnostic ---
     (@normalize $t:tt $c:tt $m:ident $hp:ident [$($acc:tt)*] [[($($l:literal)?) $unknown:ident ($($args:tt)*)] $($rest:tt)*]) => {
-        ::core::compile_error!(::core::concat!(
+        ::core::compile_error! { ::core::concat!(
             "xform!: unknown operator or invalid arguments: `",
             ::core::stringify!($unknown($($args)*)),
             "`"
-        ));
+        ) }
     };
 
     // =========================================================================

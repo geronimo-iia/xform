@@ -346,3 +346,60 @@ async fn define_btree_and_describe_for_tokio_nodes() {
         })
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn parallel_race_non_success_winners_bracket_syntax_and_subtree_errors() {
+    // Fast branch returning `Failure` or `Running` wins and cancels slower branch.
+    for win_status in [BtStatus::Failure, BtStatus::Running] {
+        let slow_dropped = Arc::new(AtomicBool::new(false));
+        let slow_flag = Arc::clone(&slow_dropped);
+
+        // Also exercises paren-less `parallel_race [...]` bracket syntax.
+        let mut tree = bt!(u32 {
+            parallel_race [
+                action_async(move |x| {
+                    let flag = Arc::clone(&slow_flag);
+                    async move {
+                        let _guard = DropFlag(flag);
+                        tokio::time::sleep(Duration::from_secs(1)).await;
+                        (x + 99, BtStatus::Success)
+                    }
+                }),
+                delay_async(Duration::from_millis(5), action(move |x| {
+                    *x += 1;
+                    win_status
+                })),
+            ]
+        });
+
+        assert_eq!(
+            tick_async_once(&mut tree, 10).await.unwrap(),
+            Tick::new(11, win_status)
+        );
+        assert!(slow_dropped.load(Ordering::SeqCst));
+    }
+
+    // Subtree error propagation through `sub` / `sub_async` inside `timeout`, `parallel_race`, and `parallel_join`.
+    let sync_err_tree = bt!(u32, &'static str { try_action(|_| Err("sub_sync_err")) });
+    let mut in_timeout = bt!(u32, &'static str {
+        timeout(Duration::from_secs(1), sub(sync_err_tree))
+    });
+    assert_eq!(
+        tick_async_once(&mut in_timeout, 1).await.unwrap_err(),
+        "sub_sync_err"
+    );
+
+    let async_err_tree = bt!(u32, &'static str {
+        try_action_async(|_| async { Err::<Tick<u32>, _>("sub_async_err") })
+    });
+    let mut in_race = bt!(u32, &'static str {
+        parallel_race([
+            sub_async(async_err_tree),
+            delay_async(Duration::from_secs(1), action(|_| BtStatus::Success)),
+        ])
+    });
+    assert_eq!(
+        tick_async_once(&mut in_race, 1).await.unwrap_err(),
+        "sub_async_err"
+    );
+}

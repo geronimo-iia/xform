@@ -9,6 +9,9 @@ extern crate alloc;
 #[path = "bt/helpers.rs"]
 mod helpers;
 
+#[path = "bt/border_cases.rs"]
+mod border_cases;
+
 #[path = "bt/composition.rs"]
 mod composition;
 #[path = "bt/core.rs"]

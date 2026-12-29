@@ -184,3 +184,68 @@ async fn chunk_timeout_min_deadline_forwarded_through_then_and_pipe() {
     assert_eq!(piped_out, vec![vec![10]]);
     assert!(piped.next_deadline().is_none());
 }
+
+#[tokio::test]
+async fn chunk_timeout_one_zero_duration_and_double_flush() {
+    // `chunk_timeout(1, dur)` emits immediately and never leaves a deadline armed.
+    let mut single = xform!(u32 {
+        chunk_timeout(1, Duration::from_secs(60)) =>
+    });
+    let mut out = Vec::new();
+    let _ = single
+        .push_async(7, |b| {
+            out.push(b);
+            async { Ok(ControlFlow::Continue(())) }
+        })
+        .await
+        .unwrap();
+    assert_eq!(out, vec![vec![7]]);
+    assert!(single.next_deadline().is_none());
+
+    // `chunk_timeout(n, Duration::ZERO)` expires immediately on `poll_timeout_async`.
+    let mut zero_dur = xform!(u32 {
+        chunk_timeout(4, Duration::ZERO) =>
+    });
+    let mut zout = Vec::new();
+    let _ = zero_dur
+        .push_async(9, |b| {
+            zout.push(b);
+            async { Ok(ControlFlow::Continue(())) }
+        })
+        .await
+        .unwrap();
+    let dl = zero_dur.next_deadline().expect("deadline armed");
+    let _ = zero_dur
+        .poll_timeout_async(dl, |b| {
+            zout.push(b);
+            async { Ok(ControlFlow::Continue(())) }
+        })
+        .await
+        .unwrap();
+    assert_eq!(zout, vec![vec![9]]);
+    assert!(zero_dur.next_deadline().is_none());
+
+    // Double `flush_async` is idempotent.
+    let _ = zero_dur
+        .push_async(11, |b| {
+            zout.push(b);
+            async { Ok(ControlFlow::Continue(())) }
+        })
+        .await
+        .unwrap();
+    let _ = zero_dur
+        .flush_async(|b| {
+            zout.push(b);
+            async { Ok(ControlFlow::Continue(())) }
+        })
+        .await
+        .unwrap();
+    let _ = zero_dur
+        .flush_async(|b| {
+            zout.push(b);
+            async { Ok(ControlFlow::Continue(())) }
+        })
+        .await
+        .unwrap();
+    assert_eq!(zout, vec![vec![9], vec![11]]);
+}

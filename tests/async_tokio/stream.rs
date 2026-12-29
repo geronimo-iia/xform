@@ -150,3 +150,59 @@ async fn safe_async_stream_works_with_define_transducer_and_then_async() {
     let out = collect_stream(composed.into_stream(VecStream::immediate([1, 2, 3, 4, 5]))).await;
     assert_eq!(out, vec![Ok(vec![2, 4]), Ok(vec![6, 8]), Ok(vec![10])]);
 }
+
+#[tokio::test]
+async fn safe_async_stream_empty_upstream_flat_map_and_flush_error() {
+    // Empty upstream: `chunk` emits nothing, `reduce` emits `init` once.
+    let empty_chunk = collect_stream(
+        xform!(u32 { chunk(3) => }).into_stream(VecStream::immediate(core::iter::empty::<u32>())),
+    )
+    .await;
+    assert_eq!(
+        empty_chunk,
+        Vec::<Result<Vec<u32>, core::convert::Infallible>>::new()
+    );
+
+    let empty_reduce = collect_stream(
+        xform!(u32 { reduce(99_u32, |a, x| *a += x) => })
+            .into_stream(VecStream::immediate(core::iter::empty::<u32>())),
+    )
+    .await;
+    assert_eq!(empty_reduce, vec![Ok(99)]);
+
+    // `flat_map` producing multiple items per upstream item drains buffered queue cleanly.
+    let expanded = collect_stream(
+        xform!(u32 {
+            flat_map(|x| [x, x * 10, x * 100]) =>
+        })
+        .into_stream(VecStream::immediate([1_u32, 2])),
+    )
+    .await;
+    assert_eq!(
+        expanded,
+        vec![Ok(1), Ok(10), Ok(100), Ok(2), Ok(20), Ok(200)]
+    );
+
+    // Error during final `flush_async` (on the partial remainder batch) yields Err then terminates.
+    let flush_err_pipe = xform!(u32, &'static str {
+        chunk(4) =>
+        and_then_async(|batch| async move {
+            if batch.len() < 4 {
+                Err("partial_flush_err")
+            } else {
+                Ok(batch.into_iter().sum::<u32>())
+            }
+        }) =>
+    });
+    let mut stream = flush_err_pipe.into_stream(VecStream::immediate([1, 2, 3, 4, 5]));
+    let mut out = Vec::new();
+    while let Some(item) = poll_fn(|cx| Pin::new(&mut stream).poll_next(cx)).await {
+        out.push(item);
+    }
+    assert_eq!(out, vec![Ok(10), Err("partial_flush_err")]);
+    assert!(stream.is_terminated());
+    assert_eq!(
+        poll_fn(|cx| Pin::new(&mut stream).poll_next(cx)).await,
+        None
+    );
+}
