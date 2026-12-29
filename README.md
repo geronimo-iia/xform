@@ -13,6 +13,51 @@
 - Zero-overhead introspection: every pipeline and behavior tree implements `Describe`, exporting ASCII trees, Mermaid flowcharts, and optional `serde` JSON.
 - Optional behavior trees (`feature = "bt"`): compile `bt!` and `define_btree!` trees into flat transducers that run standalone or splice into `xform!` via `pipe(...)` and `pipe_async(...)`.
 
+## Origin
+
+A few years ago, I wrote [async-btree](https://github.com/geronimo-iia/async-btree), an exploratory Python project diving into behavior trees and async mechanisms.
+
+Since my earliest days with Python, I've loved reading deep dives on monads and transducers. I tried many times to implement them in a clean, practical form—only to end up disappointed whenever a design had to scale beyond a simple proof of concept. Either the abstractions became too heavy, or the performance fell off a cliff. To me, that friction is always a clear signal: it's time to switch tools rather than keep fighting the language's limits.
+
+Once upon a time, I met a "little person" (no big feet, and no, he didn't live in the Shire), who happened to work on the Rust compiler. Guess what? Compilers have been my favorite field since university. So, like many of you, this old guy fell down the Rust rabbit hole—you know, one language to rule them all, and all that.
+
+Along the way, I had to wrestle with the borrow checker and learn from incredible ecosystems like Tokio and Zenoh. And now, armed with Rust's zero-cost abstractions and macro system, I figured: *maybe—just maybe—it's time to take another shot at transducers*.
+
+That experiment became `xform`.
+
+## Why `xform`?
+
+Even in Rust today, writing a data pipeline usually means picking one execution model upfront—and rewriting your logic when requirements change:
+
+- `std::iter::Iterator` — great when you want zero-cost sync pull, right up until you need to `.await`, get pushed items from an actor mailbox without extra channels, or cleanly flush multi-stage buffers (`chunk` → `reduce`) when the stream dries up.
+- `futures::Stream` (`StreamExt`) — handles async pull, sure, if you enjoy wrestling with manual `Pin` projections, pulling in proc-macro generators (like `async-stream` with internal `unsafe` TLS tricks), and polling nested combinator futures.
+- Hand-rolled `tokio::sync::mpsc` loops — gives you natural async push with backpressure and `tokio::select!` cancellation, at the cost of tangling your domain logic in channel plumbing so it can never run synchronously over a plain in-memory slice.
+- RPITIT trait combinators (`async fn push` chains) — looks clean on paper, until you check the numbers: measured on `rustc 1.100.1 -O`, a 4-stage pipeline balloons to 200 bytes of nested `Future` state, growing `O(N)` the deeper you go.
+
+`xform` says *"why choose?"* It compiles one declarative DSL (`xform!` / `define_transducer!`, plus `bt!` / `define_btree!` for behavior trees) into a single, flat `Fused<Ops, State>` struct—just 88 bytes of async `Future` for that exact same 4-stage pipeline (and a 0-byte ZST if your stateless stages don't capture anything)—that drives all four quadrants out of the box:
+
+```mermaid
+flowchart TD
+    DSL["Single Definition<br/><code>xform!</code> / <code>define_transducer!</code> / <code>bt!</code>"]
+    Analyzer["Compile-Time Macro Compiler<br/>Type-Chain Witness + Flat <code>Fused&lt;Ops, State&gt;</code>"]
+
+    subgraph Quadrants ["All Four Execution Quadrants (Zero Logic Duplication)"]
+        SyncPull["<b>Sync Pull</b><br/><code>into_iter_sync</code> (Iterator)<br/><code>drive_sync</code> (SIMD-friendly loop)"]
+        SyncPush["<b>Sync Push</b><br/><code>push_sync</code> + <code>flush_sync</code><br/>(Actors, Callbacks, Parsers)"]
+        AsyncPull["<b>Async Pull</b><br/><code>into_stream</code> (<code>futures_core::Stream</code>)<br/>100% safe <code>YieldSlot</code>, 0 per-item allocs"]
+        AsyncPush["<b>Async Push</b><br/><code>push_async</code> + <code>flush_async</code><br/><code>run_channel</code> (Tokio mpsc + <code>CancellationToken</code>)"]
+    end
+
+    Meta["<b>Compile-Time Introspection</b><br/><code>Describe</code> + <code>PipelineDescriptor</code> + <code>to_mermaid()</code>"]
+
+    DSL --> Analyzer
+    Analyzer --> SyncPull
+    Analyzer --> SyncPush
+    Analyzer --> AsyncPull
+    Analyzer --> AsyncPush
+    Analyzer -.-> Meta
+```
+
 ## Four-Quadrant Execution Model
 
 | Quadrant | Driver | Control Flow | Effect Model |
