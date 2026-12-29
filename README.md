@@ -6,27 +6,23 @@
 [![MSRV](https://img.shields.io/badge/rustc-1.100+-blue.svg)](https://www.rust-lang.org)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE)
 
-**Compile-time loop-fused monadic transducers for push and pull pipelines in pure safe Rust.**
+`xform` compiles declarative pipelines (`xform!`, `define_transducer!`) and behavior trees (`bt!`, `define_btree!`) into flat, zero-allocation state machines in pure safe Rust (`#![forbid(unsafe_code)]`, `#![no_std]` + `alloc`, zero default external dependencies, zero proc-macros).
 
-- **Zero `unsafe` (`#![forbid(unsafe_code)]`)** and **`#![no_std]` + `alloc` core** with zero default external dependencies and zero proc-macro compile bloat
-- **Single pipeline, four execution quadrants:** write a pipeline once with `xform!` or `define_transducer!` and drive it as a synchronous `Iterator`, a fused internal loop, an incremental push sink, an executor-agnostic `futures_core::Stream`, or a bounded Tokio `mpsc` actor
-- **Flat loop fusion:** compiles down to a single flat state machine (`0 bytes` ZST for non-capturing stateless pipelines; `<= 88 bytes` `push_async` future on a 4-stage async pipeline vs. `200 bytes` for nested RPITIT combinators)
-- **Built-in introspection:** every pipeline automatically implements `Describe` with zero per-item overhead, exporting ASCII trees, Mermaid flowcharts, and optional `serde` JSON
-
----
+- Four execution quadrants from one definition: synchronous `Iterator`, fused internal loop, incremental push sink, executor-agnostic `futures_core::Stream`, and bounded Tokio `mpsc` actor.
+- Flat loop fusion: non-capturing stateless pipelines compile to 0-byte ZSTs, and a 4-stage async pipeline produces a `<= 88`-byte `push_async` future (vs. 200 bytes for nested RPITIT combinators).
+- Zero-overhead introspection: every pipeline and behavior tree implements `Describe`, exporting ASCII trees, Mermaid flowcharts, and optional `serde` JSON.
+- Optional behavior trees (`feature = "bt"`): compile `bt!` and `define_btree!` trees into flat transducers that run standalone or splice into `xform!` via `pipe(...)` and `pipe_async(...)`.
 
 ## Four-Quadrant Execution Model
 
 | Quadrant | Driver | Control Flow | Effect Model |
 |---|---|---|---|
-| **Sync Pull** | `into_iter_sync`, `drive_sync`, `collect_sync` | Downstream pulls (`Iterator`) or fused internal loop | Pure / `Result<T, E>` + cascading flush |
-| **Sync Push** | `push_sync` + `flush_sync` | Upstream pushes (callbacks, parsers, actors) | Pure / `Result<T, E>` + `StepFlow` |
-| **Async Pull** (`futures`) | `into_stream` (`SafeAsyncStream`) | Downstream polls `futures_core::Stream` (zero `unsafe`, 1 alloc/stream) | `Future` + `Result<T, E>` + cascading flush |
-| **Async Push** (`tokio`) | `push_async` + `flush_async`, `run_channel` | Bounded `mpsc` actor with `biased;` `CancellationToken` & `chunk_timeout` | `Future` + `Result<T, E>` + `StopReason` |
+| Sync Pull | `into_iter_sync`, `drive_sync`, `collect_sync` | Downstream pulls (`Iterator`) or fused internal loop | Pure / `Result<T, E>` + cascading flush |
+| Sync Push | `push_sync` + `flush_sync` | Upstream pushes (callbacks, parsers, actors) | Pure / `Result<T, E>` + `StepFlow` |
+| Async Pull (`futures`) | `into_stream` (`SafeAsyncStream`) | Downstream polls `futures_core::Stream` (zero `unsafe`, 1 alloc/stream) | `Future` + `Result<T, E>` + cascading flush |
+| Async Push (`tokio`) | `push_async` + `flush_async`, `run_channel` | Bounded `mpsc` actor with `biased;` `CancellationToken` and `chunk_timeout` | `Future` + `Result<T, E>` + `StopReason` |
 
-Pipelines without `*_async` or `chunk_timeout` stages automatically implement **both** `SyncTransducer` and `AsyncTransducer`.
-
----
+Pipelines without `*_async` or `chunk_timeout` stages automatically implement both `SyncTransducer` and `AsyncTransducer`.
 
 ## Quick Start
 
@@ -41,26 +37,21 @@ let pipe = xform!(u32, &'static str {
     ["sum"]    map(|c| c.into_iter().sum::<u32>()) =>
 });
 
-// Pull as a standard Iterator, or drive in a fused internal loop:
 assert_eq!(pipe.collect_sync([1, 2, 3]), Ok(vec![12, 50]));
 ```
 
----
-
-## Memory & Fusion Benchmarks
+## Memory and Fusion Benchmarks
 
 Measured with Criterion (`cargo bench --all-features --bench fusion_bench -- --quick`) on Apple Silicon (`rustc 1.100.1 --edition 2024 -O`):
 
 | Workload | `xform!` | Baseline | Result |
 |---|---|---|---|
-| **Stateless 3-stage struct size** (`map => filter => map`) | **`0 bytes` (ZST)** | `0 bytes` (`std::iter`) | Zero-sized type |
-| **4-stage async `push_async` future** (`flat_map => filter => chunk => and_then_async`) | **`<= 88 bytes`** | `200 bytes` (RPITIT chain) | **>2.2× smaller** future state |
-| **Sync linear 100k** (`map => filter => scan => take`) | **`42.6 µs`** (`drive_sync`) / `44.6 µs` (`into_iter_sync`) | `39.6 µs` (hand-written `for`) / `38.0 µs` (`std::iter`) | Within ~7% of raw hand-written loop |
-| **Sync windowed expansion** (`flat_map => filter => chunk(64) => reduce`) | **`50.1 µs`** (`drive_sync`) | `50.4 µs` (hand-written nested loops) | **Parity** with hand-written nested loops |
-| **Async monadic fusion** (`flat_map => filter => chunk(32) => and_then_async`) | **`32.4 µs`** (`push_async`) | `40.8 µs` (RPITIT combinators) / `36.1 µs` (`futures_util::stream`) | **26% faster** than RPITIT; **12% faster** than `futures_util` |
-| **Tokio `run_channel`** (50k items, bounded `mpsc::channel(256)`) | **`8.31 ms`** (**6.0 Melem/s**) | — | Full backpressure + cancellation loop |
-
----
+| Stateless 3-stage struct size (`map => filter => map`) | `0 bytes` (ZST) | `0 bytes` (`std::iter`) | Zero-sized type |
+| 4-stage async `push_async` future (`flat_map => filter => chunk => and_then_async`) | `<= 88 bytes` | `200 bytes` (RPITIT chain) | >2.2× smaller future state |
+| Sync linear 100k (`map => filter => scan => take`) | `42.6 µs` (`drive_sync`) / `44.6 µs` (`into_iter_sync`) | `39.6 µs` (hand-written `for`) / `38.0 µs` (`std::iter`) | Within ~7% of hand-written loop |
+| Sync windowed expansion (`flat_map => filter => chunk(64) => reduce`) | `50.1 µs` (`drive_sync`) | `50.4 µs` (hand-written nested loops) | Parity with hand-written nested loops |
+| Async monadic fusion (`flat_map => filter => chunk(32) => and_then_async`) | `32.4 µs` (`push_async`) | `40.8 µs` (RPITIT combinators) / `36.1 µs` (`futures_util::stream`) | 26% faster than RPITIT; 12% faster than `futures_util` |
+| Tokio `run_channel` (50k items, bounded `mpsc::channel(256)`) | `8.31 ms` (6.0 Melem/s) | — | Bounded backpressure + cancellation loop |
 
 ## Operator Catalog
 
@@ -68,18 +59,16 @@ Every stage accepts an optional leading `["label"]` annotation for `Describe` an
 
 | Category | Operator | Mode | Flush Behavior |
 |---|---|---|---|
-| **Stateless** | `map(f)`, `filter(p)`, `filter_map(f)`, `inspect(f)` / `tap(f)` | Sync & Async | Pass-through |
-| **Fallible** | `try_map(f)` / `and_then(f)`, `try_filter(p)` | Sync & Async | Short-circuits on `Err(e)` |
-| **Async** | `map_async(f)`, `and_then_async(f)`, `filter_map_async(f)`, `try_filter_map_async(f)` | Async only | Pass-through / short-circuits on `Err(e)` |
-| **1-to-Many** | `flat_map(f)`, `flatten()` | Sync & Async | Drained depth-first before flush |
-| **Slicing** | `take(n)`, `skip(n)`, `take_while(p)`, `skip_while(p)` | Sync & Async | `take*` returns `StepFlow::SourceDone` and flushes downstream accumulators |
-| **Stateful** | `enumerate()`, `dedup()`, `scan(init, f)` | Sync & Async | Pass-through |
-| **Windowing** | `chunk(n)`, `batch(n)` | Sync & Async | `chunk` flushes partial remainder; `batch` drops partial remainder |
-| **Timed Window** | `chunk_timeout(n, dur)` (`std`) | Async only | Flushes on `len == n`, idle timeout `dur`, or final flush |
-| **Reducing** | `reduce(init, f)` / `fold(init, f)` | Sync & Async | Emits accumulated value once on flush |
-| **Composition** | `pipe(sub)`, `pipe_async(sub)`, `.then(next)`, `.then_async(next)` | Matches sub | Cascades flush upstream-to-downstream |
-
----
+| Stateless | `map(f)`, `filter(p)`, `filter_map(f)`, `inspect(f)` / `tap(f)` | Sync & Async | Pass-through |
+| Fallible | `try_map(f)` / `and_then(f)`, `try_filter(p)` | Sync & Async | Short-circuits on `Err(e)` |
+| Async | `map_async(f)`, `and_then_async(f)`, `filter_map_async(f)`, `try_filter_map_async(f)` | Async only | Pass-through / short-circuits on `Err(e)` |
+| 1-to-Many | `flat_map(f)`, `flatten()` | Sync & Async | Drained depth-first before flush |
+| Slicing | `take(n)`, `skip(n)`, `take_while(p)`, `skip_while(p)` | Sync & Async | `take*` returns `StepFlow::SourceDone` and flushes downstream |
+| Stateful | `enumerate()`, `dedup()`, `scan(init, f)` | Sync & Async | Pass-through |
+| Windowing | `chunk(n)`, `batch(n)` | Sync & Async | `chunk` flushes partial remainder; `batch` drops partial remainder |
+| Timed Window | `chunk_timeout(n, dur)` (`std`) | Async only | Flushes on `len == n`, idle timeout `dur`, or final flush |
+| Reducing | `reduce(init, f)` / `fold(init, f)` | Sync & Async | Emits accumulated value once on flush |
+| Composition | `pipe(sub)`, `pipe_async(sub)`, `.then(next)`, `.then_async(next)` | Matches sub | Cascades flush upstream-to-downstream |
 
 ## Tokio Integration (`feature = "tokio"`)
 
@@ -92,7 +81,7 @@ use tokio_util::sync::CancellationToken;
 use xform::{AsyncTransducer, StopReason, xform};
 
 let pipe = xform!(u32, &'static str {
-    ["batch"]  chunk_timeout(32, Duration::from_millis(50)) =>
+    ["batch"]   chunk_timeout(32, Duration::from_millis(50)) =>
     ["persist"] and_then_async(|batch| async move {
         Ok(batch.into_iter().sum::<u32>())
     }) =>
@@ -105,11 +94,9 @@ let cancel = CancellationToken::new();
 let reason: StopReason = pipe.run_channel(in_rx, out_tx, cancel).await;
 ```
 
----
+## Introspection and Mermaid Export
 
-## Compile-Time Introspection & Mermaid Export
-
-Every `xform!`, `define_transducer!`, and `Then` pipeline implements `Describe`:
+Every `xform!`, `define_transducer!`, `bt!`, `define_btree!`, and `Then` transducer implements `Describe`:
 
 ```rust
 use xform::{Describe, define_transducer, xform};
@@ -132,7 +119,7 @@ println!("{}", desc.to_tree_string());
 println!("{}", desc.to_mermaid());
 ```
 
-`desc.to_mermaid()` emits a valid, escaped `flowchart LR` diagram with distinct shapes per `StageKind` and nested `subgraph` blocks for composed sub-pipelines:
+`desc.to_mermaid()` emits a `flowchart LR` diagram with distinct shapes per `StageKind` and nested `subgraph` blocks for composed sub-pipelines:
 
 ```mermaid
 flowchart LR
@@ -152,27 +139,57 @@ flowchart LR
     s4 --> out
 ```
 
----
+## Behavior Trees (`feature = "bt"`)
 
-## Feature Flags & `#![no_std]`
+`bt!` and `define_btree!` compile behavior trees over a typed blackboard `B` into flat transducers outputting `Tick<B>`. Stateless trees are zero-sized, synchronous trees implement both `SyncTransducer` and `AsyncTransducer`, and Tokio trees add `delay_async`, snapshot-rolling `timeout`, `parallel_race`, and lock-free `parallel_join`:
+
+```rust,ignore
+use xform::bt::{BtStatus, Tick};
+use xform::{SyncTransducer, bt, xform};
+
+struct Drone { battery: u8, armed: bool }
+
+let mission = bt!(Drone {
+    ["root"] sequence [
+        ["power"] condition(|d| d.battery > 20),
+        ["arm"]   action(|d| { d.armed = true; BtStatus::Success }),
+    ]
+});
+
+let controller = xform!(u8 {
+    filter(|b| *b > 0) =>
+    map(|battery| Drone { battery, armed: false }) =>
+    ["bt"] pipe(mission) =>
+});
+
+let ticks: Vec<Tick<Drone>> = controller.collect_sync([80, 10]).unwrap();
+```
+
+Full primitive reference: [Behavior Trees Guide](docs/guides/08-behavior-trees.md).
+
+## Feature Flags and `#![no_std]`
 
 | Feature | Default | Implies | Description |
 |---|---|---|---|
-| `std` | **on** | `alloc` | Standard library support (`chunk_timeout`, `Instant` deadlines) |
+| `std` | on | `alloc` | Standard library support (`chunk_timeout`, `cooldown`, `Instant` deadlines) |
 | `alloc` | via `std` | — | Core `#![no_std]` + `alloc` support (zero external dependencies) |
+| `bt` | off | `alloc` | Compile-time fused behavior trees (`bt!`, `define_btree!`, `BtStatus`, `Tick`) |
 | `futures` | off | `std` | Zero-`unsafe` `SafeAsyncStream` (`futures_core::Stream` adapter via `into_stream`) |
-| `tokio` | off | `std`, `futures` | Bounded `run_channel`, `StopReason`, biased `CancellationToken`, and Tokio clock alignment |
-| `serde` | off | `alloc` | `Serialize` / `Deserialize` for `PipelineDescriptor`, `StageDescriptor`, `StageKind`, `StepFlow`, `StopReason` |
-| `tracing` | off | `alloc` | Lightweight `tracing::trace!` on explicitly `["labeled"]` stages and `tracing::debug!` on fallible errors |
+| `tokio` | off | `std`, `futures` | Bounded `run_channel`, `StopReason`, biased `CancellationToken`, Tokio clock alignment, and async BT timers/parallel composites |
+| `serde` | off | `alloc` | `Serialize` / `Deserialize` for `PipelineDescriptor`, `StageDescriptor`, `StageKind`, `StepFlow`, `StopReason`, `BtStatus`, `Tick` |
+| `tracing` | off | `alloc` | `tracing::trace!` on explicitly `["labeled"]` stages/nodes and `tracing::debug!` on fallible errors |
 
-For `#![no_std]` + `alloc` environments:
+For `#![no_std]` + `alloc` builds:
 
 ```toml
 [dependencies]
 xform = { version = "0.2", default-features = false, features = ["alloc"] }
 ```
 
----
+## Documentation
+
+- [User Guides](docs/guides/README.md) — Getting started, execution modes, operators, async pipelines, composition, error handling, `no_std`, and behavior trees.
+- [Macro Compiler Internals](docs/macros/README.md) — Stage IR architecture, codegen engines, `macro_rules!` patterns, and adding operators.
 
 ## Examples
 
@@ -182,16 +199,18 @@ xform = { version = "0.2", default-features = false, features = ["alloc"] }
 | [`02_cascading_windows`](examples/02_cascading_windows.rs) | *(default)* | Multi-stage `flat_map => filter => chunk => scan => reduce` and `take(N)` short-circuit flush |
 | [`03_tokio_channel_actor`](examples/03_tokio_channel_actor.rs) | `tokio` | Bounded `mpsc` actor, idle `chunk_timeout` flushing, and graceful vs. preemptive cancellation |
 | [`04_introspection_mermaid`](examples/04_introspection_mermaid.rs) | `serde` | `define_transducer!`, `pipe(...)`, `.then(...)`, `Describe`, JSON export, ASCII tree, and Mermaid |
+| [`05_bt_sync_agent`](examples/05_bt_sync_agent.rs) | `bt` | `bt!`, `define_btree!`, `sequence_mem`, `switch`, `run_once`, `xform!` `pipe(...)`, and ASCII tree |
+| [`06_bt_tokio_mission`](examples/06_bt_tokio_mission.rs) | `bt`, `tokio` | Snapshot `timeout` rollback, `parallel_race`, lock-free `parallel_join`, and `run_channel` preemption |
+| [`07_futures_stream`](examples/07_futures_stream.rs) | `futures` | Executor-agnostic `SafeAsyncStream` pull streaming with `and_then_async` and `chunk` |
 
 ```bash
 cargo run --example 01_sync_push_pull
 cargo run --example 02_cascading_windows
 cargo run --example 03_tokio_channel_actor --features tokio
 cargo run --example 04_introspection_mermaid --features serde
+cargo run --example 05_bt_sync_agent --features bt
+cargo run --example 06_bt_tokio_mission --features "bt tokio"
+cargo run --example 07_futures_stream --features futures
 ```
-
----
-
-## License
 
 Dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE).

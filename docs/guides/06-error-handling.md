@@ -1,94 +1,55 @@
 # Error Handling
 
-`xform` provides structured error propagation with short-circuit semantics.
-
-## Fallible Pipelines
-
-Specify an error type as the second macro argument:
+Specify an error type as the second argument to `xform!` to enable fallible stages. Omitting it sets `Err = core::convert::Infallible`.
 
 ```rust
 use xform::{SyncTransducer, xform};
 
 let pipe = xform!(u32, &'static str {
-    try_map(|x| if x == 0 { Err("zero!") } else { Ok(x * 2) }) =>
+    ["validate"] try_map(|x| if x == 0 { Err("zero!") } else { Ok(x * 2) }) =>
+    ["batch"]    chunk(3) => // Never reached after Err
 });
 
-assert_eq!(pipe.collect_sync([1, 2, 3]), Ok(vec![2, 4, 6]));
+assert_eq!(pipe.collect_sync([1, 2, 3]), Ok(vec![vec![2, 4, 6]]));
 assert_eq!(pipe.collect_sync([1, 0, 3]), Err("zero!"));
 ```
 
-## Short-Circuit Behavior
-
-Errors immediately halt processing:
-
-```rust
-let pipe = xform!(u32, String {
-    ["validate"] try_map(|x| {
-        if x > 100 { Err(format!("too big: {x}")) }
-        else { Ok(x) }
-    }) =>
-    ["process"] map(|x| x * 2) =>  // Never reached on error
-    ["batch"]   chunk(3) =>        // Never reached on error
-});
-```
+Any `Err(e)` short-circuits immediately: downstream stages do not run and remaining upstream items are not pulled.
 
 ## Fallible Operators
 
 | Operator | Signature |
-|----------|-----------|
-| `try_map(f)` | `FnMut(T) -> Result<U, E>` |
+|---|---|
+| `try_map(f)` / `and_then(f)` | `FnMut(T) -> Result<U, E>` |
 | `try_filter(p)` | `FnMut(&T) -> Result<bool, E>` |
-| `and_then_async(f)` | `FnMut(T) -> Future<Output = Result<U, E>>` |
-| `try_filter_map_async(f)` | `FnMut(T) -> Future<Output = Result<Option<U>, E>>` |
+| `and_then_async(f)` | `FnMut(T) -> impl Future<Output = Result<U, E>> + Send` |
+| `try_filter_map_async(f)` | `FnMut(T) -> impl Future<Output = Result<Option<U>, E>> + Send` |
 
-## Error Recovery Patterns
+## Recovery Patterns
 
-### Filtering Errors
-
-Convert errors to `None` with `filter_map`:
+Drop failing items with `filter_map`, substitute defaults with `map`, or inspect inputs before a fallible stage:
 
 ```rust
-let pipe = xform!(u32 {
-    filter_map(|x| parse(x).ok()) =>  // Silently drop parse failures
+// Drop parse failures
+let drop_err = xform!(u32 {
+    filter_map(|x| parse(x).ok()) =>
 });
-```
 
-### Logging Errors
+// Substitute a fallback value
+let fallback = xform!(u32 {
+    map(|x| risky_operation(x).unwrap_or(0)) =>
+});
 
-Use `inspect` before fallible stages:
-
-```rust
-let pipe = xform!(String, ParseError {
-    inspect(|s| log::debug!("parsing: {s}")) =>
+// Log before parsing
+let logged = xform!(String, core::num::ParseIntError {
+    inspect(|s| println!("parsing: {s}")) =>
     try_map(|s| s.parse::<u32>()) =>
 });
 ```
 
-### Default on Error
+## Async and Channel Errors
 
-```rust
-let pipe = xform!(u32 {
-    map(|x| risky_operation(x).unwrap_or(0)) =>
-});
-```
-
-## Async Error Handling
-
-```rust
-use xform::{AsyncTransducer, xform};
-
-let pipe = xform!(u32, MyError {
-    and_then_async(|x| async move {
-        let result = fetch(x).await?;
-        validate(result)?;
-        Ok(result)
-    }) =>
-});
-```
-
-## Channel Actor Errors
-
-With `run_channel`, errors are forwarded to the output channel:
+`and_then_async` supports standard `?` propagation inside its async block, and `run_channel` forwards the `Err(e)` to `out_tx` (best-effort) before exiting with `StopReason::Failed`:
 
 ```rust
 use tokio::sync::mpsc;
@@ -104,40 +65,13 @@ let (out_tx, mut out_rx) = mpsc::channel(8);
 
 tokio::spawn(async move {
     in_tx.send(1).await.unwrap();
-    in_tx.send(0).await.unwrap();  // Will cause error
-    in_tx.send(2).await.unwrap();  // Never processed
+    in_tx.send(0).await.unwrap();
+    in_tx.send(2).await.unwrap();
 });
 
 let reason = pipe.run_channel(in_rx, out_tx, CancellationToken::new()).await;
 assert_eq!(reason, StopReason::Failed);
-
-// Output channel received: Ok(1), Err("zero")
+// out_rx receives Ok(1), then Err("zero")
 ```
 
-## Infallible Pipelines
-
-Omit the error type for infallible pipelines:
-
-```rust
-let pipe = xform!(u32 {
-    map(|x| x + 1) =>
-    filter(|x| *x > 5) =>
-});
-// Error type is core::convert::Infallible
-```
-
-## Tracing Errors
-
-With `tracing` feature, errors emit debug spans:
-
-```toml
-[dependencies]
-xform = { version = "0.2", features = ["tracing"] }
-```
-
-```rust
-let pipe = xform!(u32, &'static str {
-    ["validate"] try_map(|x| if x == 0 { Err("zero") } else { Ok(x) }) =>
-});
-// Emits: tracing::debug!(stage = "validate", operator = "try_map", "stage error")
-```
+With `feature = "tracing"`, fallible stages emit `tracing::debug!(stage = ..., operator = ..., "stage error")` on error regardless of whether the stage has an explicit `["label"]`.

@@ -1,16 +1,15 @@
 # Pipeline Composition
 
-Build modular, reusable pipelines.
+`define_transducer!`, `pipe`, and `.then` compose pipelines statically without trait-object boxing.
 
-## define_transducer! Macro
+## Named Factories and Structs (`define_transducer!`)
 
-Create named, reusable pipeline factories:
+Declare reusable factory functions (`fn` / `async fn`) or nominal wrapper structs (`struct` / `async struct`):
 
 ```rust
 use xform::{SyncTransducer, define_transducer};
 
 define_transducer! {
-    /// Validates and batches sensor readings.
     pub fn sensor_processor(min_value: u32, batch_size: usize): u32 => Result<Vec<u32>, &'static str> {
         ["validate"] filter(move |x| *x >= min_value) =>
         ["decode"]   try_map(|x| if x == 999 { Err("fault") } else { Ok(x * 2) }) =>
@@ -18,14 +17,23 @@ define_transducer! {
     }
 }
 
-let pipe = sensor_processor(10, 4);
-let result = pipe.collect_sync([5, 15, 20, 999, 30]);
-// Err("fault") — short-circuits on invalid reading
+define_transducer! {
+    pub struct Validator(threshold: u32): u32 => Result<u32, &'static str> {
+        filter(move |x| *x >= threshold) =>
+        try_map(|x| Ok(x * 2)) =>
+    }
+}
+
+let result = sensor_processor(10, 4).collect_sync([5, 15, 20, 999, 30]);
+assert_eq!(result, Err("fault"));
+
+let validator = Validator::new(10);
+assert_eq!(validator.collect_sync([5, 12]), Ok(vec![24]));
 ```
 
-## Inline Composition with pipe()
+## Inline Splicing (`pipe` / `pipe_async`) and Chaining (`.then` / `.then_async`)
 
-Embed sub-pipelines inline:
+Embed a sub-pipeline inline inside `xform!` with `pipe(...)` (or `pipe_async(...)` for async sub-pipelines):
 
 ```rust
 use xform::{SyncTransducer, define_transducer, xform};
@@ -42,12 +50,10 @@ let pipe = xform!(u32 {
 });
 ```
 
-## Sequential Composition with .then()
-
-Chain pipelines end-to-end:
+Chain independent pipelines end-to-end with `.then(...)` (sync + async) or `.then_async(...)` (async):
 
 ```rust
-use xform::{SyncTransducer, xform};
+use xform::{AsyncTransducer, SyncTransducer, xform};
 
 let first = xform!(u32 {
     filter(|x| *x % 2 == 0) =>
@@ -59,51 +65,20 @@ let second = xform!(Vec<u32> {
 });
 
 let combined = first.then(second);
-let result = combined.collect_sync([1, 2, 3, 4, 5, 6]).unwrap();
-assert_eq!(result, vec![6, 10]); // [2,4]→6, [6]→6... wait, let's check
+assert_eq!(combined.collect_sync([1, 2, 3, 4, 5, 6]).unwrap(), vec![6, 6]);
+
+let async_combined = xform!(u32 { filter(|x| *x > 0) => })
+    .then_async(xform!(u32 { map_async(|x| async move { x * 2 }) => }));
 ```
 
-## Async Composition
+Both `pipe` and `Then` cascade end-of-stream flushes from upstream to downstream.
 
-Use `.then_async()` for async pipelines:
+## Introspection (`Describe`)
 
-```rust
-use xform::{AsyncTransducer, xform};
-
-let sync_part = xform!(u32 {
-    filter(|x| *x > 0) =>
-});
-
-let async_part = xform!(u32 {
-    and_then_async(|x| async move { Ok(x * 2) }) =>
-});
-
-let combined = sync_part.then_async(async_part);
-```
-
-## Struct-Based Transducers
-
-For nominal types with `impl` blocks:
+Every `xform!`, `define_transducer!`, and `Then` pipeline implements `Describe`:
 
 ```rust
-use xform::define_transducer;
-
-define_transducer! {
-    pub struct Validator(threshold: u32): u32 => Result<u32, &'static str> {
-        filter(move |x| *x >= threshold) =>
-        try_map(|x| Ok(x * 2)) =>
-    }
-}
-
-let v = Validator::new(10);
-```
-
-## Introspection
-
-All pipelines implement `Describe`:
-
-```rust
-use xform::{Describe, SyncTransducer, xform};
+use xform::{Describe, xform};
 
 let pipe = xform!(u32 {
     ["a"] filter(|x| *x > 0) =>
@@ -115,16 +90,15 @@ println!("{}", desc.to_tree_string());
 println!("{}", desc.to_mermaid());
 ```
 
-Output:
-```
+`to_tree_string()` output:
+
+```text
 pipeline <anonymous> [sync] (u32 -> alloc::vec::Vec<u32>, err: core::convert::Infallible)
 ├── [a] filter (Stateless)
 └── [b] chunk (Windowing, n = 4)
 ```
 
-## Mermaid Diagrams
-
-`to_mermaid()` generates flowcharts:
+`to_mermaid()` output:
 
 ```mermaid
 flowchart LR
@@ -137,10 +111,4 @@ flowchart LR
     s1 --> out
 ```
 
-## JSON Export
-
-With `serde` feature:
-
-```rust
-let json = serde_json::to_string_pretty(&pipe.describe()).unwrap();
-```
+With `feature = "serde"`, `PipelineDescriptor` serializes directly via `serde_json::to_string_pretty(&pipe.describe())`.

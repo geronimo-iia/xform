@@ -1,20 +1,11 @@
 # Getting Started with xform
 
-This guide walks you through your first `xform` pipeline.
-
-## Installation
-
-Add to your `Cargo.toml`:
+Add `xform` to `Cargo.toml`:
 
 ```toml
 [dependencies]
 xform = "0.2"
-```
-
-For async features:
-
-```toml
-[dependencies]
+# For Tokio actors and timers:
 xform = { version = "0.2", features = ["tokio"] }
 ```
 
@@ -33,58 +24,21 @@ let result = pipe.collect_sync([1, 2, 3, 4, 5, 6]).unwrap();
 assert_eq!(result, vec![vec![20, 40], vec![60]]);
 ```
 
-**What happened:**
-1. `filter` kept only even numbers: `[2, 4, 6]`
-2. `map` multiplied each by 10: `[20, 40, 60]`
-3. `chunk(2)` grouped into batches of 2, flushing the partial remainder
+`filter` retains `[2, 4, 6]`, `map` scales each value to `[20, 40, 60]`, and `chunk(2)` groups them into `[20, 40]` plus the flushed remainder `[60]`.
 
-## Pipeline Syntax
+## Pipeline Syntax and Labels
 
-The `xform!` macro takes an input type and a chain of operators:
-
-```rust
-xform!(InputType, ErrorType {
-    operator1(...) =>
-    operator2(...) =>
-    operator3(...) =>
-})
-```
-
-If your pipeline is infallible, omit the error type:
-
-```rust
-xform!(u32 {
-    map(|x| x + 1) =>
-})
-```
-
-## Adding Labels
-
-Labels help with debugging and introspection:
-
-```rust
-let pipe = xform!(u32 {
-    ["keep_even"] filter(|x| *x % 2 == 0) =>
-    ["scale"]     map(|x| x * 10) =>
-    ["batch"]     chunk(2) =>
-});
-```
-
-## Fallible Pipelines
-
-Use `try_map` for operations that can fail:
+`xform!` takes an input type, an optional error type (defaulting to `core::convert::Infallible`), and a `=>`-delimited chain of stages. Any stage accepts an optional leading `["label"]` for `Describe` output and `tracing` events:
 
 ```rust
 let pipe = xform!(u32, &'static str {
-    try_map(|x| if x == 0 { Err("zero!") } else { Ok(x * 2) }) =>
+    ["keep_even"] filter(|x| *x % 2 == 0) =>
+    ["scale"]     try_map(|x| if x == 0 { Err("zero!") } else { Ok(x * 10) }) =>
+    ["batch"]     chunk(2) =>
 });
 
-assert_eq!(pipe.collect_sync([1, 2, 3]), Ok(vec![2, 4, 6]));
-assert_eq!(pipe.collect_sync([1, 0, 3]), Err("zero!"));
+assert_eq!(pipe.collect_sync([2, 4, 6]), Ok(vec![vec![20, 40], vec![60]]));
+assert_eq!(pipe.collect_sync([2, 0, 6]), Err("zero!"));
 ```
 
-## Next Steps
-
-- [Execution Modes](02-execution-modes.md) — Learn push vs pull patterns
-- [Operators Reference](03-operators.md) — Full operator catalog
-- [Async Pipelines](04-async-pipelines.md) — Tokio integration
+Continue with [Execution Modes](02-execution-modes.md) to drive the same pipeline across pull, push, and async contexts.

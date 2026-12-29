@@ -42,6 +42,18 @@ required-features = ["tokio"]
 name = "04_introspection_mermaid"
 required-features = ["serde"]
 
+[[example]]
+name = "05_bt_sync_agent"
+required-features = ["bt"]
+
+[[example]]
+name = "06_bt_tokio_mission"
+required-features = ["bt", "tokio"]
+
+[[example]]
+name = "07_futures_stream"
+required-features = ["futures"]
+
 [dev-dependencies]
 criterion = { version = "0.5", features = ["async_tokio"] }
 futures-util = "0.3"
