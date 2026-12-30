@@ -85,18 +85,18 @@ let pipe = xform!(u32, &'static str {
 assert_eq!(pipe.collect_sync([1, 2, 3]), Ok(vec![12, 50]));
 ```
 
-## Memory and Fusion Benchmarks
+## Benchmarks
 
-Measured with Criterion (`cargo bench --all-features --bench fusion_bench -- --quick`) on Apple Silicon (`rustc 1.100.1 --edition 2024 -O`):
+Measured with Criterion on Apple Silicon (`rustc 1.100.1 --edition 2024 -O`). Full tables and analysis in [docs/benchmarks.md](docs/benchmarks.md).
 
 | Workload | `xform!` | Baseline | Result |
 |---|---|---|---|
 | Stateless 3-stage struct size (`map => filter => map`) | `0 bytes` (ZST) | `0 bytes` (`std::iter`) | Zero-sized type |
 | 4-stage async `push_async` future (`flat_map => filter => chunk => and_then_async`) | `<= 88 bytes` | `200 bytes` (RPITIT chain) | >2.2× smaller future state |
 | Sync linear 100k (`map => filter => scan => take`) | `42.6 µs` (`drive_sync`) / `44.6 µs` (`into_iter_sync`) | `39.6 µs` (hand-written `for`) / `38.0 µs` (`std::iter`) | Within ~7% of hand-written loop |
-| Sync windowed expansion (`flat_map => filter => chunk(64) => reduce`) | `50.1 µs` (`drive_sync`) | `50.4 µs` (hand-written nested loops) | Parity with hand-written nested loops |
 | Async monadic fusion (`flat_map => filter => chunk(32) => and_then_async`) | `32.4 µs` (`push_async`) | `40.8 µs` (RPITIT combinators) / `36.1 µs` (`futures_util::stream`) | 26% faster than RPITIT; 12% faster than `futures_util` |
-| Tokio `run_channel` (50k items, bounded `mpsc::channel(256)`) | `8.31 ms` (6.0 Melem/s) | — | Bounded backpressure + cancellation loop |
+| `bt!` macro tree tick (ZST, 3-node sequence) | `0.66 ns/tick` | — | Compiler-inlined, zero indirection |
+| `CompiledSyncBt` DSL VM tick (3-node sequence) | `26 ns/tick` | — | Runtime eval loop, zero allocs per tick |
 
 ## Operator Catalog
 
@@ -239,6 +239,7 @@ xform = { version = "0.2", default-features = false, features = ["alloc"] }
 
 - [User Guides](docs/guides/README.md) — Getting started, execution modes, operators, async pipelines, composition, error handling, `no_std`, and behavior trees.
 - [Macro Compiler Internals](docs/macros/README.md) — Stage IR architecture, codegen engines, `macro_rules!` patterns, adding operators, and the behavior tree compiler.
+- [Benchmarks](docs/benchmarks.md) — Transducer and behavior tree throughput, memory sizes, and DSL VM cost analysis.
 
 ## Examples
 

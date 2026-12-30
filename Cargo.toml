@@ -1,6 +1,6 @@
 [package]
 name = "xform"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT OR Apache-2.0"
@@ -42,6 +42,11 @@ bench = false
 [[bench]]
 name = "fusion_bench"
 harness = false
+
+[[bench]]
+name = "bt_bench"
+harness = false
+required-features = ["bt", "bt-dsl", "tokio"]
 
 [[example]]
 name = "03_tokio_channel_actor"
