@@ -2,8 +2,8 @@
 //! `CompiledAsyncBt` (inline-sync fast path and `parallel_race` boxing cost).
 
 use core::future::{Future, ready};
-use core::pin::Pin;
 use core::ops::ControlFlow;
+use core::pin::Pin;
 
 use criterion::{Criterion, Throughput, black_box, criterion_group, criterion_main};
 use xform::bt::dsl::{BtRegistry, BtSpec};
@@ -23,7 +23,11 @@ struct Agent {
 
 impl Agent {
     fn new() -> Self {
-        Self { battery: 80, armed: false, step: 0 }
+        Self {
+            battery: 80,
+            armed: false,
+            step: 0,
+        }
     }
 }
 
@@ -45,13 +49,17 @@ const SPEC_JSON: &str = r#"{
 fn build_registry() -> BtRegistry<Agent> {
     let mut reg = BtRegistry::<Agent>::new();
     reg.register_condition("battery_ok", |(): ()| |a: &Agent| a.battery > 20);
-    reg.register_action("arm", |(): ()| |a: &mut Agent| {
-        a.armed = true;
-        BtStatus::Success
+    reg.register_action("arm", |(): ()| {
+        |a: &mut Agent| {
+            a.armed = true;
+            BtStatus::Success
+        }
     });
-    reg.register_action("step", |(): ()| |a: &mut Agent| {
-        a.step += 1;
-        BtStatus::Success
+    reg.register_action("step", |(): ()| {
+        |a: &mut Agent| {
+            a.step += 1;
+            BtStatus::Success
+        }
     });
     reg
 }
