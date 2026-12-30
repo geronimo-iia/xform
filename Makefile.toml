@@ -21,6 +21,17 @@ args = ["clippy", "--all-features", "--all-targets", "--", "-D", "warnings"]
 command = "cargo"
 args = ["doc", "--no-deps", "--all-features"]
 
+[tasks.check-features]
+description = "Check no_std and feature combinations"
+script_runner = "@shell"
+script = '''
+cargo check --no-default-features --features alloc
+cargo check --no-default-features --features "alloc bt"
+cargo check --no-default-features --features "alloc bt-dsl"
+cargo check --no-default-features --features "alloc bt-dsl-json"
+cargo check --no-default-features --features all
+'''
+
 [tasks.build]
 command = "cargo"
 args = ["build"]
@@ -57,7 +68,7 @@ command = "cargo"
 args = ["outdated", "--root-deps-only", "--exit-code", "0"]
 
 [tasks.check]
-dependencies = ["fmt", "clippy", "clippy-all", "doc", "build", "build-all", "test", "test-all", "doctest"]
+dependencies = ["fmt", "check-features", "clippy", "clippy-all", "doc", "build", "build-all", "test", "test-all", "doctest"]
 description = "Run all CI checks"
 
 [tasks.ci]
