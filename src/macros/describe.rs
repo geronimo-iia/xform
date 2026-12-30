@@ -14,7 +14,7 @@ macro_rules! __xform_describe {
 
     (@trace_stage () $op:literal) => {};
     (@trace_stage ($l:literal) $op:literal) => {
-        $crate::__private::trace_stage_enter($l, $op);
+        $crate::__private::trace_stage_enter(::core::option::Option::Some($l), $op);
     };
 
     (@trace_error () $op:literal) => {

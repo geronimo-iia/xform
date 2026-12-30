@@ -65,9 +65,10 @@ impl<B: Send, Err: Send> CompiledAsyncBt<B, Err> {
                     VmMode::Enter(pc) => {
                         let subtree_end = instrs[pc].subtree_end;
                         let next_end = instrs.get(pc + 1).map_or(0, |i| i.subtree_end);
-                        if let Some(lbl) = instrs[pc].label.as_deref() {
-                            trace_stage_enter(lbl, instrs[pc].kind.operator_name());
-                        }
+                        trace_stage_enter(
+                            instrs[pc].label.as_deref(),
+                            instrs[pc].kind.operator_name(),
+                        );
 
                         mode = match &mut instrs[pc].kind {
                             AsyncInstrKind::Sync(sync_kind) => {

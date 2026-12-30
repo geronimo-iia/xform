@@ -43,7 +43,11 @@ impl<B, Err> AsyncCompiler<'_, B, Err> {
             check_no_outer_with(node, path)?;
             let duration = s.duration.as_duration();
             let detail = Some(format!("delay = {duration:?}"));
-            let idx = self.reserve_instr(lbl, AsyncInstrKind::DelayAsync { duration }, path)?;
+            let idx = self.reserve_instr(
+                lbl.or(Some(op)),
+                AsyncInstrKind::DelayAsync { duration },
+                path,
+            )?;
             let child_desc = self.compile_node(&s.child, &format!("{path}.delay_async"), depth)?;
             self.patch_end(idx, path)?;
             Ok(stage_desc(
@@ -88,7 +92,7 @@ impl<B, Err> AsyncCompiler<'_, B, Err> {
                 compile_async_subtree(self.reg, &s.child, self.definitions, &child_path)?;
             let child_descs = child_bt.descriptor.stages.clone();
             self.emit_leaf(
-                lbl,
+                lbl.or(Some(op)),
                 AsyncInstrKind::Timeout {
                     duration,
                     clone_fn,
@@ -141,7 +145,7 @@ impl<B, Err> AsyncCompiler<'_, B, Err> {
                 branches.push(branch);
             }
             self.emit_leaf(
-                lbl,
+                lbl.or(Some(op)),
                 AsyncInstrKind::ParallelRace {
                     clone_fn,
                     branches: branches.into_boxed_slice(),
@@ -176,7 +180,7 @@ impl<B, Err> AsyncCompiler<'_, B, Err> {
                 self.reg
                     .build_join(&s.join, s.k, &s.left, &s.right, self.definitions, path)?;
             let child_descs = join.describe_children();
-            self.emit_leaf(lbl, AsyncInstrKind::ParallelJoin(join), path)?;
+            self.emit_leaf(lbl.or(Some(op)), AsyncInstrKind::ParallelJoin(join), path)?;
             Ok(stage_desc(
                 op,
                 lbl,

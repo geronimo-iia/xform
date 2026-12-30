@@ -359,3 +359,74 @@ impl<B: Send, Err: Send> AsyncTransducer<B> for CompiledSyncBt<B, Err> {
         core::future::ready(Ok(StepFlow::Continue))
     }
 }
+
+#[cfg(test)]
+impl<B, Err> CompiledSyncBt<B, Err> {
+    pub(crate) fn instr_labels(&self) -> Vec<Option<&str>> {
+        self.instrs.iter().map(|i| i.label.as_deref()).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use alloc::borrow::ToOwned as _;
+    use alloc::boxed::Box;
+    use alloc::collections::BTreeMap;
+    use alloc::vec;
+
+    use crate::bt::BtStatus;
+
+    use super::super::ast::{BtNodeKind, BtNodeSpec, BtSpec};
+    use super::super::registry::BtRegistry;
+    use super::super::validate::SPEC_VERSION;
+
+    #[test]
+    fn effective_label_fallback_for_leaf_and_structural_nodes() {
+        let mut reg = BtRegistry::<u32, &'static str>::new();
+        reg.register_condition("battery_ok", |(): ()| |x: &u32| *x > 0)
+            .register_action("arm_motors", |(): ()| |_: &mut u32| BtStatus::Success);
+
+        let spec = BtSpec {
+            version: SPEC_VERSION.to_owned(),
+            name: None,
+            definitions: BTreeMap::new(),
+            root: BtNodeSpec {
+                label: None,
+                with: None,
+                kind: BtNodeKind::Sequence(vec![
+                    BtNodeSpec {
+                        label: None,
+                        with: None,
+                        kind: BtNodeKind::Condition("battery_ok".to_owned()),
+                    },
+                    BtNodeSpec {
+                        label: Some("arm".to_owned()),
+                        with: None,
+                        kind: BtNodeKind::Action("arm_motors".to_owned()),
+                    },
+                    BtNodeSpec {
+                        label: None,
+                        with: None,
+                        kind: BtNodeKind::Invert(Box::new(BtNodeSpec {
+                            label: None,
+                            with: None,
+                            kind: BtNodeKind::Condition("battery_ok".to_owned()),
+                        })),
+                    },
+                ]),
+            },
+        };
+
+        let compiled = reg.compile_sync(&spec).unwrap();
+        assert_eq!(
+            compiled.instr_labels(),
+            vec![
+                Some("sequence"),
+                Some("battery_ok"),
+                Some("arm"),
+                Some("invert"),
+                Some("battery_ok"),
+            ]
+        );
+    }
+}

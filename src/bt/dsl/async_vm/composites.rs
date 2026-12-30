@@ -62,7 +62,7 @@ impl<B, Err> AsyncCompiler<'_, B, Err> {
                 let k_u16 = to_u16(s.k, path)?;
                 let total_u16 = to_u16(s.children.len(), path)?;
                 let idx = self.reserve_instr(
-                    lbl,
+                    lbl.or(Some(op)),
                     AsyncInstrKind::Sync(SyncInstrKind::SequenceThreshold {
                         k: k_u16,
                         total: total_u16,
@@ -87,8 +87,11 @@ impl<B, Err> AsyncCompiler<'_, B, Err> {
             BtNodeKind::RandomFallback(s) => {
                 let params = resolve_inner_with(node, s.with.as_ref(), path)?;
                 let rng = self.reg.build_rng(&s.rng, params, path)?;
-                let idx =
-                    self.reserve_instr(lbl, AsyncInstrKind::Sync(SyncInstrKind::Fallback), path)?;
+                let idx = self.reserve_instr(
+                    lbl.or(Some(op)),
+                    AsyncInstrKind::Sync(SyncInstrKind::Fallback),
+                    path,
+                )?;
                 let next_d = if s.children.len() > 1 {
                     self.bump_depth(depth)
                 } else {
@@ -113,8 +116,11 @@ impl<B, Err> AsyncCompiler<'_, B, Err> {
             BtNodeKind::Decision(s) => {
                 let params = resolve_inner_with(node, s.with.as_ref(), path)?;
                 let cond = self.reg.build_condition(&s.cond, params, path)?;
-                let idx =
-                    self.reserve_instr(lbl, AsyncInstrKind::Sync(SyncInstrKind::Sequence), path)?;
+                let idx = self.reserve_instr(
+                    lbl.or(Some(op)),
+                    AsyncInstrKind::Sync(SyncInstrKind::Sequence),
+                    path,
+                )?;
                 let then_desc =
                     self.compile_node(&s.then, &format!("{path}.decision.then"), depth)?;
                 let else_pc = to_u16(self.instrs.len(), path)?;
@@ -135,7 +141,7 @@ impl<B, Err> AsyncCompiler<'_, B, Err> {
                 let params = resolve_inner_with(node, s.with.as_ref(), path)?;
                 let cond = self.reg.build_condition(&s.cond, params, path)?;
                 let idx = self.reserve_instr(
-                    lbl,
+                    lbl.or(Some(op)),
                     AsyncInstrKind::Sync(SyncInstrKind::Guard { cond }),
                     path,
                 )?;
@@ -152,8 +158,11 @@ impl<B, Err> AsyncCompiler<'_, B, Err> {
             BtNodeKind::Switch(s) => {
                 check_no_outer_with(node, path)?;
                 let key_fn = self.reg.build_key(&s.key, path)?;
-                let idx =
-                    self.reserve_instr(lbl, AsyncInstrKind::Sync(SyncInstrKind::Sequence), path)?;
+                let idx = self.reserve_instr(
+                    lbl.or(Some(op)),
+                    AsyncInstrKind::Sync(SyncInstrKind::Sequence),
+                    path,
+                )?;
                 let mut cases = Vec::with_capacity(s.cases.len());
                 let mut child_descs = Vec::with_capacity(s.cases.len() + 1);
                 for (key, c) in &s.cases {
@@ -240,7 +249,7 @@ impl<B, Err> AsyncCompiler<'_, B, Err> {
         path: &str,
         depth: usize,
     ) -> Result<StageDescriptor, DslError> {
-        let idx = self.reserve_instr(lbl, AsyncInstrKind::Sync(kind), path)?;
+        let idx = self.reserve_instr(lbl.or(Some(op)), AsyncInstrKind::Sync(kind), path)?;
         let next_d = self.bump_depth(depth);
         let child_desc = self.compile_node(child, &format!("{path}.{op}"), next_d)?;
         self.patch_end(idx, path)?;
@@ -262,7 +271,7 @@ impl<B, Err> AsyncCompiler<'_, B, Err> {
         path: &str,
         depth: usize,
     ) -> Result<StageDescriptor, DslError> {
-        let idx = self.reserve_instr(lbl, AsyncInstrKind::Sync(kind), path)?;
+        let idx = self.reserve_instr(lbl.or(Some(op)), AsyncInstrKind::Sync(kind), path)?;
         let next_d = if children.is_empty() {
             depth
         } else {
@@ -287,7 +296,11 @@ impl<B, Err> AsyncCompiler<'_, B, Err> {
         depth: usize,
     ) -> Result<StageDescriptor, DslError> {
         let state_idx = self.push_state(StateSlot::Usize(0), path)?;
-        let idx = self.reserve_instr(lbl, AsyncInstrKind::Sync(SyncInstrKind::Sequence), path)?;
+        let idx = self.reserve_instr(
+            lbl.or(Some(op)),
+            AsyncInstrKind::Sync(SyncInstrKind::Sequence),
+            path,
+        )?;
         let next_d = if children.is_empty() {
             depth
         } else {

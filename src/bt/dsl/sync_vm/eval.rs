@@ -323,9 +323,7 @@ impl<B, Err> CompiledSyncBt<B, Err> {
                 VmMode::Enter(pc) => {
                     let subtree_end = instrs[pc].subtree_end;
                     let next_end = instrs.get(pc + 1).map_or(0, |i| i.subtree_end);
-                    if let Some(lbl) = instrs[pc].label.as_deref() {
-                        trace_stage_enter(lbl, instrs[pc].kind.operator_name());
-                    }
+                    trace_stage_enter(instrs[pc].label.as_deref(), instrs[pc].kind.operator_name());
                     let instr = &mut instrs[pc];
                     let (next_bb, next_mode) = enter_sync_kind(
                         pc,

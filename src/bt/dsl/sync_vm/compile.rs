@@ -182,17 +182,20 @@ impl<B, Err> SyncCompiler<'_, B, Err> {
 
             BtNodeKind::Condition(name) => {
                 let f = self.reg.build_condition(name, node.with.as_ref(), path)?;
-                self.emit_leaf(lbl, SyncInstrKind::Condition(f), path)?;
+                let effective = lbl.or(Some(name.as_str()));
+                self.emit_leaf(effective, SyncInstrKind::Condition(f), path)?;
                 Ok(stage_desc(op, lbl, StageKind::Stateless, None, Vec::new()))
             }
             BtNodeKind::Action(name) => {
                 let f = self.reg.build_action(name, node.with.as_ref(), path)?;
-                self.emit_leaf(lbl, SyncInstrKind::Action(f), path)?;
+                let effective = lbl.or(Some(name.as_str()));
+                self.emit_leaf(effective, SyncInstrKind::Action(f), path)?;
                 Ok(stage_desc(op, lbl, StageKind::Stateless, None, Vec::new()))
             }
             BtNodeKind::TryAction(name) => {
                 let f = self.reg.build_try_action(name, node.with.as_ref(), path)?;
-                self.emit_leaf(lbl, SyncInstrKind::TryAction(f), path)?;
+                let effective = lbl.or(Some(name.as_str()));
+                self.emit_leaf(effective, SyncInstrKind::TryAction(f), path)?;
                 Ok(stage_desc(op, lbl, StageKind::Fallible, None, Vec::new()))
             }
             BtNodeKind::Sub(name) => self.compile_sub(node, name, lbl, path, depth),
@@ -336,7 +339,8 @@ impl<B, Err> SyncCompiler<'_, B, Err> {
         } else {
             let sub = self.reg.build_subtree(name, node.with.as_ref(), path)?;
             let sub_desc = sub.describe_subtree();
-            self.emit_leaf(lbl, SyncInstrKind::RegisteredSub(sub), path)?;
+            let effective = lbl.or(Some(name));
+            self.emit_leaf(effective, SyncInstrKind::RegisteredSub(sub), path)?;
             Ok(stage_desc(
                 "sub",
                 lbl,

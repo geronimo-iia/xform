@@ -148,31 +148,48 @@ impl<B, Err> AsyncCompiler<'_, B, Err> {
         match &node.kind {
             BtNodeKind::Condition(name) => {
                 let f = self.reg.build_condition(name, node.with.as_ref(), path)?;
-                self.emit_leaf(lbl, AsyncInstrKind::Sync(SyncInstrKind::Condition(f)), path)?;
+                let effective = lbl.or(Some(name.as_str()));
+                self.emit_leaf(
+                    effective,
+                    AsyncInstrKind::Sync(SyncInstrKind::Condition(f)),
+                    path,
+                )?;
                 Ok(stage_desc(op, lbl, StageKind::Stateless, None, Vec::new()))
             }
             BtNodeKind::Action(name) => {
                 let f = self.reg.build_action(name, node.with.as_ref(), path)?;
-                self.emit_leaf(lbl, AsyncInstrKind::Sync(SyncInstrKind::Action(f)), path)?;
+                let effective = lbl.or(Some(name.as_str()));
+                self.emit_leaf(
+                    effective,
+                    AsyncInstrKind::Sync(SyncInstrKind::Action(f)),
+                    path,
+                )?;
                 Ok(stage_desc(op, lbl, StageKind::Stateless, None, Vec::new()))
             }
             BtNodeKind::TryAction(name) => {
                 let f = self.reg.build_try_action(name, node.with.as_ref(), path)?;
-                self.emit_leaf(lbl, AsyncInstrKind::Sync(SyncInstrKind::TryAction(f)), path)?;
+                let effective = lbl.or(Some(name.as_str()));
+                self.emit_leaf(
+                    effective,
+                    AsyncInstrKind::Sync(SyncInstrKind::TryAction(f)),
+                    path,
+                )?;
                 Ok(stage_desc(op, lbl, StageKind::Fallible, None, Vec::new()))
             }
             BtNodeKind::ActionAsync(name) => {
                 let f = self
                     .reg
                     .build_action_async(name, node.with.as_ref(), path)?;
-                self.emit_leaf(lbl, AsyncInstrKind::ActionAsync(f), path)?;
+                let effective = lbl.or(Some(name.as_str()));
+                self.emit_leaf(effective, AsyncInstrKind::ActionAsync(f), path)?;
                 Ok(stage_desc(op, lbl, StageKind::Async, None, Vec::new()))
             }
             BtNodeKind::TryActionAsync(name) => {
                 let f = self
                     .reg
                     .build_try_action_async(name, node.with.as_ref(), path)?;
-                self.emit_leaf(lbl, AsyncInstrKind::TryActionAsync(f), path)?;
+                let effective = lbl.or(Some(name.as_str()));
+                self.emit_leaf(effective, AsyncInstrKind::TryActionAsync(f), path)?;
                 Ok(stage_desc(op, lbl, StageKind::Async, None, Vec::new()))
             }
             BtNodeKind::Sub(name) => self.compile_sub(node, name, lbl, path, depth),
@@ -296,8 +313,9 @@ impl<B, Err> AsyncCompiler<'_, B, Err> {
             match self.reg.build_any_subtree(name, node.with.as_ref(), path)? {
                 SubtreeTarget::Sync(sub) => {
                     let sub_desc = sub.describe_subtree();
+                    let effective = lbl.or(Some(name));
                     self.emit_leaf(
-                        lbl,
+                        effective,
                         AsyncInstrKind::Sync(SyncInstrKind::RegisteredSub(sub)),
                         path,
                     )?;
@@ -311,7 +329,8 @@ impl<B, Err> AsyncCompiler<'_, B, Err> {
                 }
                 SubtreeTarget::Async(sub) => {
                     let sub_desc = sub.describe_subtree();
-                    self.emit_leaf(lbl, AsyncInstrKind::RegisteredSubAsync(sub), path)?;
+                    let effective = lbl.or(Some(name));
+                    self.emit_leaf(effective, AsyncInstrKind::RegisteredSubAsync(sub), path)?;
                     Ok(stage_desc(
                         "sub",
                         lbl,

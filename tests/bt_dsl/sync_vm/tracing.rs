@@ -139,7 +139,6 @@ fn tracing_emits_enter_for_labeled_nodes_and_error_for_try_action() {
     });
 
     let events = captured.lock().unwrap();
-    assert!(events.iter().all(|e| e.2.as_deref() != Some("condition")));
     assert_eq!(
         *events,
         vec![
@@ -155,12 +154,61 @@ fn tracing_emits_enter_for_labeled_nodes_and_error_for_try_action() {
             ),
             (
                 Level::TRACE,
+                Some("sequence".to_owned()),
+                Some("sequence".to_owned()),
+            ),
+            (
+                Level::TRACE,
+                Some("pos".to_owned()),
+                Some("condition".to_owned()),
+            ),
+            (
+                Level::TRACE,
                 Some("check".to_owned()),
                 Some("try_action".to_owned()),
             ),
             (
                 Level::DEBUG,
                 Some("check".to_owned()),
+                Some("try_action".to_owned()),
+            ),
+        ]
+    );
+}
+
+#[test]
+fn tracing_emits_fallback_label_for_unlabeled_try_action() {
+    ensure_sometimes_interest();
+    let mut reg = BtRegistry::<u32, &'static str>::new();
+    reg.register_try_action("fire_missile", |(): ()| |_: &mut u32| Err("misfire"));
+
+    let spec = parse_spec(
+        r#"{
+          "version": "0.3",
+          "root": { "try_action": "fire_missile" }
+        }"#,
+    );
+
+    let sub = Capture::default();
+    let captured = Arc::clone(&sub.events);
+
+    tracing::subscriber::with_default(sub, || {
+        let tree = reg.compile_sync(&spec).unwrap();
+        assert_eq!(tree.collect_sync([0]), Err("misfire"));
+    });
+
+    let events = captured.lock().unwrap();
+    assert_eq!(
+        *events,
+        vec![
+            (
+                Level::TRACE,
+                Some("fire_missile".to_owned()),
+                Some("try_action".to_owned()),
+            ),
+            (
+                Level::DEBUG,
+                Some("fire_missile".to_owned()),
                 Some("try_action".to_owned()),
             ),
         ]
@@ -219,6 +267,11 @@ fn async_vm_tracing_emits_enter_and_try_action_async_error() {
                 Level::TRACE,
                 Some("t_box".to_owned()),
                 Some("timeout".to_owned()),
+            ),
+            (
+                Level::TRACE,
+                Some("sequence".to_owned()),
+                Some("sequence".to_owned()),
             ),
             (
                 Level::TRACE,
