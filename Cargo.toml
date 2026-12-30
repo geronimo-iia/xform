@@ -76,6 +76,14 @@ required-features = ["bt-dsl-yaml", "tokio"]
 name = "09_bt_dsl_error_hook"
 required-features = ["bt-dsl", "tokio"]
 
+[[example]]
+name = "10_bt_retry_fallback"
+required-features = ["bt"]
+
+[[example]]
+name = "11_bt_dsl_sync"
+required-features = ["bt-dsl-json"]
+
 [dev-dependencies]
 criterion = { version = "0.5", features = ["async_tokio"] }
 futures-util = "0.3"

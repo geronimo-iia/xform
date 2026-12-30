@@ -254,6 +254,8 @@ xform = { version = "0.2", default-features = false, features = ["alloc"] }
 | [`07_futures_stream`](examples/07_futures_stream.rs) | `futures` | Executor-agnostic `SafeAsyncStream` pull streaming with `and_then_async` and `chunk` |
 | [`08_bt_dsl_yaml`](examples/08_bt_dsl_yaml.rs) | `bt-dsl-yaml`, `tokio` | Runtime YAML mission loading, Mermaid export, `xform!` `run_channel` splicing, and policy hot-swap |
 | [`09_bt_dsl_error_hook`](examples/09_bt_dsl_error_hook.rs) | `bt-dsl`, `tokio` | Inline `BtSpec` mission with `on_error` hook capturing `ErrorContext` and fallback labels |
+| [`10_bt_retry_fallback`](examples/10_bt_retry_fallback.rs) | `bt` | `fallback` priority chain, `guard`, `decision`, `retry`, `repeat_n`, `retry_ticks`, and `cooldown` |
+| [`11_bt_dsl_sync`](examples/11_bt_dsl_sync.rs) | `bt-dsl-json` | `CompiledSyncBt` standalone: `repeat_while`, `do_while`, `fallback_mem`, `retry`, `CompileLimits`, and Mermaid export |
 
 ```bash
 cargo run --example 01_sync_push_pull
@@ -265,6 +267,8 @@ cargo run --example 06_bt_tokio_mission --features "bt tokio"
 cargo run --example 07_futures_stream --features futures
 cargo run --example 08_bt_dsl_yaml --features "bt-dsl-yaml tokio"
 cargo run --example 09_bt_dsl_error_hook --features "bt-dsl tokio"
+cargo run --example 10_bt_retry_fallback --features bt
+cargo run --example 11_bt_dsl_sync --features bt-dsl-json
 ```
 
 Dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE).
