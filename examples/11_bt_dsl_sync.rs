@@ -8,7 +8,7 @@
 //! - `CompileLimits` tightening resource bounds on untrusted documents
 //! - `Describe` Mermaid export from a runtime-compiled tree
 //!
-//! Run with: `cargo run --example 11_bt_dsl_sync --features bt-dsl`
+//! Run with: `cargo run --example 11_bt_dsl_sync --features bt-dsl-json`
 
 use core::ops::ControlFlow;
 
