@@ -6,7 +6,7 @@ use crate::bt::{BtStatus, Tick};
 use crate::describe::{trace_stage_enter, trace_stage_error};
 
 use super::unwind::unwind_frame;
-use super::{CompiledSyncBt, EvalFrame, StateSlot, SyncInstrKind};
+use super::{CompiledSyncBt, ErrorContext, EvalFrame, StateSlot, SyncInstrKind};
 
 pub(in crate::bt::dsl) enum VmMode {
     Enter(usize),
@@ -312,6 +312,7 @@ impl<B, Err> CompiledSyncBt<B, Err> {
             instrs,
             state,
             stack,
+            on_error,
             ..
         } = self;
 
@@ -334,7 +335,18 @@ impl<B, Err> CompiledSyncBt<B, Err> {
                         bb,
                         state,
                         stack,
-                    )?;
+                    )
+                    .inspect_err(|err| {
+                        if let Some(hook) = on_error {
+                            hook(
+                                &ErrorContext {
+                                    operator: instr.kind.operator_name(),
+                                    label: instr.label.as_deref(),
+                                },
+                                err,
+                            );
+                        }
+                    })?;
                     bb = next_bb;
                     mode = next_mode;
                 }

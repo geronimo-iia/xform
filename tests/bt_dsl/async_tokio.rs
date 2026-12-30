@@ -2,6 +2,9 @@
 //! compile error diagnostics, and Tokio async/concurrent submodules.
 
 #[cfg(feature = "tokio")]
+#[path = "async_tokio/error_hook.rs"]
+mod error_hook;
+#[cfg(feature = "tokio")]
 #[path = "async_tokio/parallel.rs"]
 mod parallel;
 #[cfg(feature = "tokio")]

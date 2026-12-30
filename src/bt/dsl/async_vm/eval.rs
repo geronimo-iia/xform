@@ -12,7 +12,7 @@ use crate::describe::{trace_stage_enter, trace_stage_error};
 
 #[cfg(feature = "tokio")]
 use super::super::registry::BoxFuture;
-use super::super::sync_vm::{VmMode, enter_sync_kind, unwind_frame};
+use super::super::sync_vm::{ErrorContext, VmMode, enter_sync_kind, unwind_frame};
 use super::{AsyncInstrKind, CompiledAsyncBt};
 
 #[cfg(feature = "tokio")]
@@ -54,6 +54,7 @@ impl<B: Send, Err: Send> CompiledAsyncBt<B, Err> {
                 instrs,
                 state,
                 stack,
+                on_error,
                 ..
             } = self;
 
@@ -65,10 +66,8 @@ impl<B: Send, Err: Send> CompiledAsyncBt<B, Err> {
                     VmMode::Enter(pc) => {
                         let subtree_end = instrs[pc].subtree_end;
                         let next_end = instrs.get(pc + 1).map_or(0, |i| i.subtree_end);
-                        trace_stage_enter(
-                            instrs[pc].label.as_deref(),
-                            instrs[pc].kind.operator_name(),
-                        );
+                        let op = instrs[pc].kind.operator_name();
+                        trace_stage_enter(instrs[pc].label.as_deref(), op);
 
                         mode = match &mut instrs[pc].kind {
                             AsyncInstrKind::Sync(sync_kind) => {
@@ -81,7 +80,18 @@ impl<B: Send, Err: Send> CompiledAsyncBt<B, Err> {
                                     bb,
                                     state,
                                     stack,
-                                )?;
+                                )
+                                .inspect_err(|err| {
+                                    if let Some(hook) = on_error {
+                                        hook(
+                                            &ErrorContext {
+                                                operator: op,
+                                                label: instrs[pc].label.as_deref(),
+                                            },
+                                            err,
+                                        );
+                                    }
+                                })?;
                                 bb = next_bb;
                                 next_mode
                             }
@@ -103,12 +113,31 @@ impl<B: Send, Err: Send> CompiledAsyncBt<B, Err> {
                                             instrs[pc].label.as_deref(),
                                             "try_action_async",
                                         );
+                                        if let Some(hook) = on_error {
+                                            hook(
+                                                &ErrorContext {
+                                                    operator: "try_action_async",
+                                                    label: instrs[pc].label.as_deref(),
+                                                },
+                                                &err,
+                                            );
+                                        }
                                         return Err(err);
                                     }
                                 }
                             }
                             AsyncInstrKind::RegisteredSubAsync(sub) => {
-                                let tick = sub.tick_subtree_async(bb).await?;
+                                let tick = sub.tick_subtree_async(bb).await.inspect_err(|err| {
+                                    if let Some(hook) = on_error {
+                                        hook(
+                                            &ErrorContext {
+                                                operator: op,
+                                                label: instrs[pc].label.as_deref(),
+                                            },
+                                            err,
+                                        );
+                                    }
+                                })?;
                                 bb = tick.ctx;
                                 VmMode::Return(tick.status)
                             }
@@ -133,7 +162,18 @@ impl<B: Send, Err: Send> CompiledAsyncBt<B, Err> {
                                         bb = tick.ctx;
                                         VmMode::Return(tick.status)
                                     }
-                                    Some(Err(err)) => return Err(err),
+                                    Some(Err(err)) => {
+                                        if let Some(hook) = on_error {
+                                            hook(
+                                                &ErrorContext {
+                                                    operator: op,
+                                                    label: instrs[pc].label.as_deref(),
+                                                },
+                                                &err,
+                                            );
+                                        }
+                                        return Err(err);
+                                    }
                                     None => {
                                         bb = snapshot;
                                         VmMode::Return(BtStatus::Failure)
@@ -143,13 +183,34 @@ impl<B: Send, Err: Send> CompiledAsyncBt<B, Err> {
                             #[cfg(feature = "tokio")]
                             AsyncInstrKind::ParallelRace { clone_fn, branches } => {
                                 let cfn = *clone_fn;
-                                let tick = race_branches(branches, bb, cfn).await?;
+                                let tick =
+                                    race_branches(branches, bb, cfn).await.inspect_err(|err| {
+                                        if let Some(hook) = on_error {
+                                            hook(
+                                                &ErrorContext {
+                                                    operator: op,
+                                                    label: instrs[pc].label.as_deref(),
+                                                },
+                                                err,
+                                            );
+                                        }
+                                    })?;
                                 bb = tick.ctx;
                                 VmMode::Return(tick.status)
                             }
                             #[cfg(feature = "tokio")]
                             AsyncInstrKind::ParallelJoin(join) => {
-                                let tick = join.tick_join(bb).await?;
+                                let tick = join.tick_join(bb).await.inspect_err(|err| {
+                                    if let Some(hook) = on_error {
+                                        hook(
+                                            &ErrorContext {
+                                                operator: op,
+                                                label: instrs[pc].label.as_deref(),
+                                            },
+                                            err,
+                                        );
+                                    }
+                                })?;
                                 bb = tick.ctx;
                                 VmMode::Return(tick.status)
                             }

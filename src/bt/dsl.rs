@@ -24,5 +24,5 @@ pub use async_vm::CompiledAsyncBt;
 pub use error::{DslError, LimitKind};
 pub use param::{ParamError, ParamValue};
 pub use registry::BtRegistry;
-pub use sync_vm::CompiledSyncBt;
+pub use sync_vm::{CompiledSyncBt, ErrorContext};
 pub use validate::{CompileLimits, SPEC_VERSION};

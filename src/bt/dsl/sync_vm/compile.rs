@@ -45,6 +45,7 @@ pub(in crate::bt::dsl) fn compile_sync_tree<B, Err>(
         state: compiler.state.into_boxed_slice(),
         stack: Vec::with_capacity(compiler.max_frames),
         descriptor,
+        on_error: None,
     })
 }
 

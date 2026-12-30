@@ -73,6 +73,7 @@ fn compile_async_subtree_named<B, Err>(
         state: compiler.state.into_boxed_slice(),
         stack: Vec::with_capacity(compiler.max_frames),
         descriptor,
+        on_error: None,
     })
 }
 

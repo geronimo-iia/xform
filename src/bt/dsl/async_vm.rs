@@ -18,7 +18,7 @@ use crate::traits::{AsyncSink, AsyncTransducer, StepFlow};
 #[cfg(feature = "tokio")]
 use super::registry::JoinBox;
 use super::registry::{ActionAsyncFn, AsyncSubtreeBox, TryActionAsyncFn};
-use super::sync_vm::{EvalFrame, StateSlot, SyncInstrKind, VmInstrSlot};
+use super::sync_vm::{ErrorContext, ErrorHook, EvalFrame, StateSlot, SyncInstrKind, VmInstrSlot};
 
 #[cfg(feature = "tokio")]
 pub(super) use compile::compile_async_subtree;
@@ -111,6 +111,20 @@ pub struct CompiledAsyncBt<B, Err = Infallible> {
     pub(super) state: Box<[StateSlot]>,
     pub(super) stack: Vec<EvalFrame>,
     pub(super) descriptor: PipelineDescriptor,
+    pub(super) on_error: Option<ErrorHook<Err>>,
+}
+
+impl<B, Err> CompiledAsyncBt<B, Err> {
+    /// Registers a hook called on every operator failure with context.
+    /// Zero cost when not set — the `None` branch is predicted-not-taken on the success path.
+    #[must_use]
+    pub fn on_error<F>(mut self, hook: F) -> Self
+    where
+        F: Fn(&ErrorContext<'_>, &Err) + Send + Sync + 'static,
+    {
+        self.on_error = Some(Box::new(hook));
+        self
+    }
 }
 
 impl<B, Err> fmt::Debug for CompiledAsyncBt<B, Err> {
@@ -120,6 +134,7 @@ impl<B, Err> fmt::Debug for CompiledAsyncBt<B, Err> {
             .field("state_slots", &self.state.len())
             .field("stack_capacity", &self.stack.capacity())
             .field("descriptor", &self.descriptor)
+            .field("on_error", &self.on_error.is_some())
             .finish()
     }
 }

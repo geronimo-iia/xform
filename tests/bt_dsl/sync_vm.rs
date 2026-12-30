@@ -2,6 +2,9 @@
 //! compile error diagnostics, `definitions` reuse, `define_btree!` splicing, `xform!` `pipe`,
 //! `Describe::to_mermaid()`, virtual-clock `cooldown`, and `tracing`.
 
+#[cfg(feature = "std")]
+#[path = "sync_vm/error_hook.rs"]
+mod error_hook;
 #[path = "sync_vm/errors.rs"]
 mod errors;
 #[path = "sync_vm/integration.rs"]

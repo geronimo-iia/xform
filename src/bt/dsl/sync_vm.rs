@@ -210,6 +210,19 @@ impl<B, Err> SyncInstrKind<B, Err> {
     }
 }
 
+/// Context passed to the `on_error` hook on operator failure.
+#[derive(Debug, Clone)]
+pub struct ErrorContext<'a> {
+    /// Operator kind: `"try_action"`, `"try_action_async"`, `"sub"`, etc.
+    pub operator: &'static str,
+    /// Effective label: user-supplied `["label"]` if present, otherwise the registered
+    /// operator name (for leaves) or operator kind name (for structural nodes).
+    /// Always `Some` for BTs compiled via `BtRegistry`.
+    pub label: Option<&'a str>,
+}
+
+pub(super) type ErrorHook<Err> = Box<dyn Fn(&ErrorContext<'_>, &Err) + Send + Sync>;
+
 /// Flat pre-order bytecode synchronous Behavior Tree transducer compiled from a
 /// [`BtSpec`](crate::bt::dsl::BtSpec).
 ///
@@ -221,6 +234,20 @@ pub struct CompiledSyncBt<B, Err = Infallible> {
     pub(super) state: Box<[StateSlot]>,
     pub(super) stack: Vec<EvalFrame>,
     pub(super) descriptor: PipelineDescriptor,
+    pub(super) on_error: Option<ErrorHook<Err>>,
+}
+
+impl<B, Err> CompiledSyncBt<B, Err> {
+    /// Registers a hook called on every operator failure with context.
+    /// Zero cost when not set — the `None` branch is predicted-not-taken on the success path.
+    #[must_use]
+    pub fn on_error<F>(mut self, hook: F) -> Self
+    where
+        F: Fn(&ErrorContext<'_>, &Err) + Send + Sync + 'static,
+    {
+        self.on_error = Some(Box::new(hook));
+        self
+    }
 }
 
 impl<B, Err> fmt::Debug for CompiledSyncBt<B, Err> {
@@ -230,6 +257,7 @@ impl<B, Err> fmt::Debug for CompiledSyncBt<B, Err> {
             .field("state_slots", &self.state.len())
             .field("stack_capacity", &self.stack.capacity())
             .field("descriptor", &self.descriptor)
+            .field("on_error", &self.on_error.is_some())
             .finish()
     }
 }
