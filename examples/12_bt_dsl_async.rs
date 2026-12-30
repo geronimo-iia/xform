@@ -121,17 +121,26 @@ const RACE_SPEC: &str = r#"{
 }"#;
 
 async fn demo_parallel_race(reg: &BtRegistry<Probe, &'static str>) {
+    // Two branches run concurrently. read_fast resolves immediately; read_slow sleeps 80 ms.
+    // parallel_race returns the first branch to complete and cancels the other.
+    // Expected: fast_path wins with reading=42.
+    println!("=== Demo 1: parallel_race ===");
+    println!("  fast_path: read_fast  → resolves immediately with reading=42");
+    println!("  slow_path: read_slow  → sleeps 80 ms, would set reading=99");
+    println!("  parallel_race picks the first branch to finish.");
+
     let mut tree = reg
         .compile_async(&BtSpec::from_json_str(RACE_SPEC).unwrap())
         .unwrap();
 
     let tick = tick_once(&mut tree, Probe::fresh()).await.unwrap();
     println!(
-        "parallel_race : status={:?}, reading={:?}",
+        "  result → status={:?}, reading={:?}  (fast_path won, slow_path cancelled)",
         tick.status, tick.ctx.reading
     );
     assert_eq!(tick.status, BtStatus::Success);
-    assert_eq!(tick.ctx.reading, Some(42)); // fast_path wins
+    assert_eq!(tick.ctx.reading, Some(42));
+    println!();
 }
 
 // ---------------------------------------------------------------------------
@@ -151,6 +160,15 @@ const TIMEOUT_SPEC: &str = r#"{
 }"#;
 
 async fn demo_timeout_rollback(reg: &BtRegistry<Probe, &'static str>) {
+    // read_stall sets partial=true immediately, then sleeps 200 ms.
+    // The timeout fires after 30 ms — before read_stall finishes.
+    // timeout rolls back the blackboard to the snapshot taken before the child ran,
+    // so partial stays false and reading stays None.
+    println!("=== Demo 2: timeout + snapshot rollback ===");
+    println!("  read_stall: sets partial=true, then sleeps 200 ms");
+    println!("  timeout:    fires after 30 ms, restores pre-child snapshot");
+    println!("  Expected:   Failure, partial=false, reading=None");
+
     let mut tree = reg
         .compile_async(&BtSpec::from_json_str(TIMEOUT_SPEC).unwrap())
         .unwrap();
@@ -158,12 +176,12 @@ async fn demo_timeout_rollback(reg: &BtRegistry<Probe, &'static str>) {
     let initial = Probe::fresh();
     let tick = tick_once(&mut tree, initial.clone()).await.unwrap();
     println!(
-        "timeout       : status={:?}, partial={}, reading={:?}",
+        "  result → status={:?}, partial={}, reading={:?}  (snapshot restored)",
         tick.status, tick.ctx.partial, tick.ctx.reading
     );
-    // Timeout fires before read_stall completes; snapshot (partial=false) is restored.
     assert_eq!(tick.status, BtStatus::Failure);
     assert_eq!(tick.ctx, initial);
+    println!();
 }
 
 // ---------------------------------------------------------------------------
@@ -191,19 +209,25 @@ const VALIDATE_FAIL_SPEC: &str = r#"{
 }"#;
 
 async fn demo_try_action_on_error(reg: &BtRegistry<Probe, &'static str>) {
-    // Success path: read_fast fills reading, then validate passes.
+    println!("=== Demo 3: try_action_async + on_error hook ===");
+
+    // Success path: read_fast fills reading=42, then validate sees Some(42) and passes.
+    println!("  success path: read_fast → validate (reading present → Ok)");
     let mut ok_tree = reg
         .compile_async(&BtSpec::from_json_str(VALIDATE_SPEC).unwrap())
         .unwrap();
     let tick = tick_once(&mut ok_tree, Probe::fresh()).await.unwrap();
     println!(
-        "validate ok   : status={:?}, reading={:?}",
+        "  result → status={:?}, reading={:?}",
         tick.status, tick.ctx.reading
     );
     assert_eq!(tick.status, BtStatus::Success);
     assert_eq!(tick.ctx.reading, Some(42));
 
-    // Failure path: validate called with no reading — on_error hook fires.
+    // Failure path: validate is called directly with no reading — returns Err("no_reading").
+    // try_action_async propagates the error; on_error hook fires before the error bubbles up.
+    println!("  failure path: validate alone (no reading → Err(\"no_reading\"))");
+    println!("  on_error hook will fire with operator=try_action_async, label=check");
     let log: Arc<Mutex<Vec<String>>> = Arc::default();
     let captured = Arc::clone(&log);
 
@@ -212,15 +236,17 @@ async fn demo_try_action_on_error(reg: &BtRegistry<Probe, &'static str>) {
         .unwrap()
         .on_error(move |ctx, err| {
             let entry = format!("{}/{}: {err}", ctx.operator, ctx.label.unwrap_or(""));
-            println!("on_error      : {entry}");
+            println!("  on_error fired → {entry}");
             captured.lock().unwrap().push(entry);
         });
 
     let result = tick_once(&mut fail_tree, Probe::fresh()).await;
+    println!("  push_async returned → {result:?}");
     assert_eq!(result, Err("no_reading"));
 
     let entries = log.lock().unwrap();
     assert_eq!(entries.as_slice(), ["try_action_async/check: no_reading"]);
+    println!();
 }
 
 // ---------------------------------------------------------------------------

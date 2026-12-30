@@ -273,6 +273,8 @@ cargo run --example 10_bt_retry_fallback --features bt
 cargo run --example 11_bt_dsl_sync --features bt-dsl-json
 cargo run --example 12_bt_dsl_async --features "bt-dsl-json tokio"
 cargo run --example 13_bt_tokio_dsl_channel --features "bt-dsl-json tokio"
+cargo run --example 12_bt_dsl_async --features "bt-dsl-json tokio"
+cargo run --example 13_bt_tokio_dsl_channel --features "bt-dsl-json tokio"
 ```
 
 Dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE).
