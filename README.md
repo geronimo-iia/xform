@@ -252,6 +252,7 @@ xform = { version = "0.2", default-features = false, features = ["alloc"] }
 | [`06_bt_tokio_mission`](examples/06_bt_tokio_mission.rs) | `bt`, `tokio` | Snapshot `timeout` rollback, `parallel_race`, lock-free `parallel_join`, and `run_channel` preemption |
 | [`07_futures_stream`](examples/07_futures_stream.rs) | `futures` | Executor-agnostic `SafeAsyncStream` pull streaming with `and_then_async` and `chunk` |
 | [`08_bt_dsl_yaml`](examples/08_bt_dsl_yaml.rs) | `bt-dsl-yaml`, `tokio` | Runtime YAML mission loading, Mermaid export, `xform!` `run_channel` splicing, and policy hot-swap |
+| [`09_bt_dsl_error_hook`](examples/09_bt_dsl_error_hook.rs) | `bt-dsl`, `tokio` | Inline `BtSpec` mission with `on_error` hook capturing `ErrorContext` and fallback labels |
 
 ```bash
 cargo run --example 01_sync_push_pull
@@ -262,6 +263,7 @@ cargo run --example 05_bt_sync_agent --features bt
 cargo run --example 06_bt_tokio_mission --features "bt tokio"
 cargo run --example 07_futures_stream --features futures
 cargo run --example 08_bt_dsl_yaml --features "bt-dsl-yaml tokio"
+cargo run --example 09_bt_dsl_error_hook --features "bt-dsl tokio"
 ```
 
 Dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE).
