@@ -39,7 +39,7 @@
 | `src/macros.rs` | Public `xform!`, 4-way unrolled `__xform_nested_ty!`/`__xform_slot!`, `__Xform` + `SyncTransducer` shell, generic `@build_chain` |
 | `src/macros/` | Stage-IR compiler submodules: `define.rs`, `frontend.rs`, `analyze.rs`, `ops_meta.rs`, `ops_eval.rs`, `push.rs`, `async_impl.rs`, `pull.rs`, `describe.rs` |
 | `src/bt/` | Compile-time `bt!`/`define_btree!` macro compiler (`types.rs`, `builder.rs`, `frontend.rs`, `nodes.rs`, `codegen.rs`, `tokio_ops.rs`, `describe.rs`, `define.rs`) |
-| `src/bt/dsl/` | External Behavior Tree DSL (`param.rs`, `ast.rs`, `error.rs`, `validate.rs`, `registry.rs`, `sync_vm.rs`, `async_vm.rs`, `codegen.rs`) |
+| `src/bt/dsl/` | External Behavior Tree DSL (`param.rs`, `ast.rs`, `error.rs`, `validate.rs`, `registry.rs`, `sync_vm.rs`, `async_vm.rs`) |
 
 ## Feature Flags
 
@@ -48,7 +48,7 @@
 | `std` | on | Standard library support (`chunk_timeout` / `Instant` deadlines), implies `alloc` |
 | `alloc` | via `std` | `#![no_std]` + `alloc` core support |
 | `bt` | off | Compile-time fused behavior trees (`bt!`, `define_btree!`, `BtStatus`, `Tick`, implies `alloc`) |
-| `bt-dsl` | off | External Behavior Tree DSL AST, `ParamValue`, `CompileLimits`, `BtRegistry`, bytecode VMs, and `emit_bt_macro_source` (implies `bt`, `serde`) |
+| `bt-dsl` | off | External Behavior Tree DSL AST, `ParamValue`, `CompileLimits`, `BtRegistry`, and bytecode VMs (implies `bt`, `serde`) |
 | `bt-dsl-json` | off | JSON parser for `BtSpec` (`serde_json` with `alloc`, `#![no_std]` compatible, implies `bt-dsl`) |
 | `bt-dsl-yaml` | off | YAML parser for `BtSpec` (`serde-saphyr`, implies `bt-dsl`) |
 | `futures` | off | `SafeAsyncStream` and `into_stream` (`futures-core`, implies `std`) |

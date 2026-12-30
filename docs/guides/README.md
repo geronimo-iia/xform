@@ -8,7 +8,7 @@
 6. [Error Handling](06-error-handling.md) — Short-circuiting, recovery patterns, and channel errors
 7. [no_std Support](07-no-std.md) — Feature flags and `alloc`-only builds
 8. [Behavior Trees](08-behavior-trees.md) — Compile-time fused `bt!` and `define_btree!` trees
-9. [External Behavior Tree DSL](09-bt-external-dsl.md) — Runtime YAML/JSON/serde trees, `BtRegistry`, `CompileLimits`, and `build.rs` codegen
+9. [External Behavior Tree DSL](09-bt-external-dsl.md) — Runtime YAML/JSON/serde trees, `BtRegistry`, and `CompileLimits`
 
 ## Concepts
 

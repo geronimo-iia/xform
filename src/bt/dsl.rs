@@ -9,7 +9,6 @@
 
 mod ast;
 mod async_vm;
-mod codegen;
 mod error;
 mod param;
 mod registry;
@@ -22,7 +21,6 @@ pub use ast::{
     RepeatWhileSpec, SequenceThresholdSpec, SwitchSpec,
 };
 pub use async_vm::CompiledAsyncBt;
-pub use codegen::emit_bt_macro_source;
 pub use error::{DslError, LimitKind};
 pub use param::{ParamError, ParamValue};
 pub use registry::BtRegistry;

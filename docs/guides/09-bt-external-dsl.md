@@ -161,30 +161,3 @@ See [examples/08_bt_dsl_yaml.rs](../../examples/08_bt_dsl_yaml.rs) for a complet
 | `allow_unbounded_loops` | `true` | Set `false` to reject `retry_until_*`, `repeat_while`, `repeat_until`, and `do_while`. |
 
 Validation also runs a three-color DFS over `definitions` and rejects cyclic `sub` references with `DslError::CyclicDefinition { cycle }`. All other compile errors carry a dot/bracket tree path (for example `root.sequence[1].switch[patrol]`) via `DslError::path()`.
-
-## Static `build.rs` Codegen (`emit_bt_macro_source`)
-
-`emit_bt_macro_source(&spec, bb_ty, err_ty)` validates a `BtSpec`, inlines local `definitions`, and emits a `::xform::bt!(...)` expression targeting `bb_ty` and `err_ty`. Use it in `build.rs` when you prototype with YAML hot-reload during development and want zero-overhead static `bt!` compilation in `#![no_std]` release firmware.
-
-```rust,ignore
-// build.rs
-use std::{env, fs, path::PathBuf};
-use xform::bt::dsl::{BtSpec, emit_bt_macro_source};
-
-fn main() {
-    println!("cargo:rerun-if-changed=missions/rover.yaml");
-    let yaml = fs::read_to_string("missions/rover.yaml").unwrap();
-    let spec = BtSpec::from_yaml_str(&yaml).unwrap();
-    let src = emit_bt_macro_source(&spec, "Rover", "::core::convert::Infallible").unwrap();
-    let out = PathBuf::from(env::var("OUT_DIR").unwrap()).join("rover_bt.rs");
-    fs::write(out, src).unwrap();
-}
-```
-
-Include the generated file where the referenced Rust leaf functions are in scope:
-
-```rust,ignore
-let mission = include!(concat!(env!("OUT_DIR"), "/rover_bt.rs"));
-```
-
-`emit_bt_macro_source` requires parameterless Rust identifiers or `::`-separated paths for leaf, condition, key, RNG, and external `sub` names. It returns `DslError::InvalidParams` if a node carries a non-null `with` payload, contains an invalid Rust identifier, or uses `parallel_join` (whose sub-blackboard types `B1` and `B2` and split/merge closures do not appear in `BtSpec`).

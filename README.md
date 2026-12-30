@@ -210,7 +210,7 @@ let controller = xform!(u8 {
 let ticks: Vec<Tick<Drone>> = controller.collect_sync([80, 10]).unwrap();
 ```
 
-Full primitive reference: [Behavior Trees Guide](docs/guides/08-behavior-trees.md). For runtime-loaded YAML/JSON behavior trees, `BtRegistry`, `CompileLimits`, and `build.rs` static codegen (`bt-dsl`, `bt-dsl-json`, `bt-dsl-yaml`), see [External Behavior Tree DSL](docs/guides/09-bt-external-dsl.md).
+Full primitive reference: [Behavior Trees Guide](docs/guides/08-behavior-trees.md). For runtime-loaded YAML/JSON behavior trees, `BtRegistry`, and `CompileLimits` (`bt-dsl`, `bt-dsl-json`, `bt-dsl-yaml`), see [External Behavior Tree DSL](docs/guides/09-bt-external-dsl.md).
 
 ## Feature Flags and `#![no_std]`
 
@@ -219,7 +219,7 @@ Full primitive reference: [Behavior Trees Guide](docs/guides/08-behavior-trees.m
 | `std` | on | `alloc` | Standard library support (`chunk_timeout`, `cooldown`, `Instant` deadlines) |
 | `alloc` | via `std` | — | Core `#![no_std]` + `alloc` support (zero external dependencies) |
 | `bt` | off | `alloc` | Compile-time fused behavior trees (`bt!`, `define_btree!`, `BtStatus`, `Tick`) |
-| `bt-dsl` | off | `bt`, `serde` | External Behavior Tree DSL (`BtSpec`, `ParamValue`, `CompileLimits`, `BtRegistry`, `CompiledSyncBt`, `CompiledAsyncBt`, `emit_bt_macro_source`) |
+| `bt-dsl` | off | `bt`, `serde` | External Behavior Tree DSL (`BtSpec`, `ParamValue`, `CompileLimits`, `BtRegistry`, `CompiledSyncBt`, `CompiledAsyncBt`) |
 | `bt-dsl-json` | off | `bt-dsl`, `serde_json` | JSON loader (`BtSpec::from_json_str`, `from_json_slice`), `#![no_std]` + `alloc` compatible |
 | `bt-dsl-yaml` | off | `bt-dsl`, `serde-saphyr` | YAML loader (`BtSpec::from_yaml_str`) |
 | `futures` | off | `std` | Zero-`unsafe` `SafeAsyncStream` (`futures_core::Stream` adapter via `into_stream`) |

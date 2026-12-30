@@ -9,12 +9,11 @@
 | `src/bt/dsl.rs` | Re-exports | Public facade for `xform::bt::dsl` |
 | `src/bt/dsl/param.rs`, `param/de.rs` | `ParamValue`, `ParamError` | `#![no_std]` dynamic value enum and `serde::Deserializer` |
 | `src/bt/dsl/ast.rs`, `ast/{scalars,serde_impl}.rs` | `BtSpec`, `BtNodeSpec`, `BtNodeKind`, `DslDuration`, `DslKey` | Format-agnostic serde AST and JSON/YAML entry points |
-| `src/bt/dsl/error.rs` | `DslError`, `LimitKind` | Path-annotated validation, registry, and codegen errors |
+| `src/bt/dsl/error.rs` | `DslError`, `LimitKind` | Path-annotated validation and registry errors |
 | `src/bt/dsl/validate.rs`, `validate/cycles.rs` | `CompileLimits`, `BtSpec::validate` | Three-color DFS cycle check and static resource guards |
 | `src/bt/dsl/registry.rs`, `registry/{types,build}.rs` | `BtRegistry<B, Err>` | Typed factory tables, optional `clone_fn`, and `parallel_join` codecs |
 | `src/bt/dsl/sync_vm.rs`, `sync_vm/{compile,composites,eval,unwind}.rs` | `CompiledSyncBt`, `SyncInstr`, `StateSlot`, `EvalFrame` | Flat pre-order bytecode compiler and iterative sync evaluator |
 | `src/bt/dsl/async_vm.rs`, `async_vm/{compile,composites,eval,tokio_nodes}.rs` | `CompiledAsyncBt`, `AsyncInstr` | Inline-sync + boxed-async evaluator and Tokio node lowering |
-| `src/bt/dsl/codegen.rs` | `emit_bt_macro_source` | Static `::xform::bt!(...)` source emitter for `build.rs` |
 
 ## Self-Contained `ParamValue` Deserializer
 
