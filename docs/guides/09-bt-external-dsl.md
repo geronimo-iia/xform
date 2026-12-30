@@ -56,7 +56,7 @@ Each node object holds one operator key plus optional `label` (for `Describe` an
 | `guard` | `{ guard: { if: "cond", with?: {...}, child: node } }` | Ticks `child` when `if` returns `true`; skips `child` and returns `Success` when `false`. |
 | `switch` | `{ switch: { key: "name", cases: { ... }, default: node } }` | Routes on exact `DslKey` (`String`, `i64`, or `bool`) from `register_key`, falling back to `default`. |
 
-`switch` accepts discrete exact keys only because JSON object keys have no guaranteed ordering. Express ordered numeric thresholds with a `fallback` list of parameterized `condition` nodes instead.
+`switch` cases are stored internally as a `BTreeMap<DslKey, BtNodeSpec>`, so evaluation order is always sorted by key (lexicographic for strings, numeric for `i64`, booleans last) regardless of the source document's key order. This makes exact discrete dispatch (`"patrol"`, `"dock"`, `"hover"`) deterministic and format-independent. It is not suitable for overlapping or priority-ordered ranges — for those, use a `fallback` list of parameterized `condition` nodes where top-to-bottom order is explicit and preserved.
 
 ### Decorators, Retries, and Loops
 
