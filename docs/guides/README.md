@@ -8,6 +8,7 @@
 6. [Error Handling](06-error-handling.md) — Short-circuiting, recovery patterns, and channel errors
 7. [no_std Support](07-no-std.md) — Feature flags and `alloc`-only builds
 8. [Behavior Trees](08-behavior-trees.md) — Compile-time fused `bt!` and `define_btree!` trees
+9. [External Behavior Tree DSL](09-bt-external-dsl.md) — Runtime YAML/JSON/serde trees, `BtRegistry`, `CompileLimits`, and `build.rs` codegen
 
 ## Quick Reference
 
@@ -77,6 +78,11 @@ xform = { version = "0.2", features = ["tokio"] }
 # Behavior trees (sync + async) or with Tokio
 xform = { version = "0.2", features = ["bt"] }
 xform = { version = "0.2", features = ["bt", "tokio"] }
+
+# External Behavior Tree DSL (serde core, JSON, or YAML)
+xform = { version = "0.2", features = ["bt-dsl"] }
+xform = { version = "0.2", features = ["bt-dsl-json"] }
+xform = { version = "0.2", features = ["bt-dsl-yaml", "tokio"] }
 
 # Stream adapter only
 xform = { version = "0.2", features = ["futures"] }

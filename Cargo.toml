@@ -63,6 +63,10 @@ required-features = ["bt", "tokio"]
 name = "07_futures_stream"
 required-features = ["futures"]
 
+[[example]]
+name = "08_bt_dsl_yaml"
+required-features = ["bt-dsl-yaml", "tokio"]
+
 [dev-dependencies]
 criterion = { version = "0.5", features = ["async_tokio"] }
 futures-util = "0.3"

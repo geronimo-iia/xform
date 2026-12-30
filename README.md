@@ -210,7 +210,7 @@ let controller = xform!(u8 {
 let ticks: Vec<Tick<Drone>> = controller.collect_sync([80, 10]).unwrap();
 ```
 
-Full primitive reference: [Behavior Trees Guide](docs/guides/08-behavior-trees.md).
+Full primitive reference: [Behavior Trees Guide](docs/guides/08-behavior-trees.md). For runtime-loaded YAML/JSON behavior trees, `BtRegistry`, `CompileLimits`, and `build.rs` static codegen (`bt-dsl`, `bt-dsl-json`, `bt-dsl-yaml`), see [External Behavior Tree DSL](docs/guides/09-bt-external-dsl.md).
 
 ## Feature Flags and `#![no_std]`
 
@@ -219,6 +219,9 @@ Full primitive reference: [Behavior Trees Guide](docs/guides/08-behavior-trees.m
 | `std` | on | `alloc` | Standard library support (`chunk_timeout`, `cooldown`, `Instant` deadlines) |
 | `alloc` | via `std` | — | Core `#![no_std]` + `alloc` support (zero external dependencies) |
 | `bt` | off | `alloc` | Compile-time fused behavior trees (`bt!`, `define_btree!`, `BtStatus`, `Tick`) |
+| `bt-dsl` | off | `bt`, `serde` | External Behavior Tree DSL (`BtSpec`, `ParamValue`, `CompileLimits`, `BtRegistry`, `CompiledSyncBt`, `CompiledAsyncBt`, `emit_bt_macro_source`) |
+| `bt-dsl-json` | off | `bt-dsl`, `serde_json` | JSON loader (`BtSpec::from_json_str`, `from_json_slice`), `#![no_std]` + `alloc` compatible |
+| `bt-dsl-yaml` | off | `bt-dsl`, `serde-saphyr` | YAML loader (`BtSpec::from_yaml_str`) |
 | `futures` | off | `std` | Zero-`unsafe` `SafeAsyncStream` (`futures_core::Stream` adapter via `into_stream`) |
 | `tokio` | off | `std`, `futures` | Bounded `run_channel`, `StopReason`, biased `CancellationToken`, Tokio clock alignment, and async BT timers/parallel composites |
 | `serde` | off | `alloc` | `Serialize` / `Deserialize` for `PipelineDescriptor`, `StageDescriptor`, `StageKind`, `StepFlow`, `StopReason`, `BtStatus`, `Tick` |
@@ -248,6 +251,7 @@ xform = { version = "0.2", default-features = false, features = ["alloc"] }
 | [`05_bt_sync_agent`](examples/05_bt_sync_agent.rs) | `bt` | `bt!`, `define_btree!`, `sequence_mem`, `switch`, `run_once`, `xform!` `pipe(...)`, and ASCII tree |
 | [`06_bt_tokio_mission`](examples/06_bt_tokio_mission.rs) | `bt`, `tokio` | Snapshot `timeout` rollback, `parallel_race`, lock-free `parallel_join`, and `run_channel` preemption |
 | [`07_futures_stream`](examples/07_futures_stream.rs) | `futures` | Executor-agnostic `SafeAsyncStream` pull streaming with `and_then_async` and `chunk` |
+| [`08_bt_dsl_yaml`](examples/08_bt_dsl_yaml.rs) | `bt-dsl-yaml`, `tokio` | Runtime YAML mission loading, Mermaid export, `xform!` `run_channel` splicing, and policy hot-swap |
 
 ```bash
 cargo run --example 01_sync_push_pull
@@ -257,6 +261,7 @@ cargo run --example 04_introspection_mermaid --features serde
 cargo run --example 05_bt_sync_agent --features bt
 cargo run --example 06_bt_tokio_mission --features "bt tokio"
 cargo run --example 07_futures_stream --features futures
+cargo run --example 08_bt_dsl_yaml --features "bt-dsl-yaml tokio"
 ```
 
 Dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE).

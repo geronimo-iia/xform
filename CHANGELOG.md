@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- External Behavior Tree DSL (`xform::bt::dsl`) behind optional `bt-dsl` (`#![no_std]` + `alloc`, zero new external dependencies), `bt-dsl-json` (`serde_json`), and `bt-dsl-yaml` (`serde-saphyr`) features
+- `BtSpec`, `BtNodeSpec`, `BtNodeKind`, `DslDuration` (`u64` ms or `"us"`/`"ms"`/`"s"`/`"m"` literals), and discrete `DslKey` (`String`, `i64`, `bool`) AST types with `BtSpec::from_json_str`, `from_json_slice`, and `from_yaml_str`
+- Self-contained `#![no_std]` `ParamValue` deserializer (`ParamValue::deserialize_into`) with nested field/index `ParamError` paths
+- `CompileLimits` static validator (`max_nodes`, `max_depth`, `max_children_per_node`, `max_loop_count`, `max_duration`, `allow_unbounded_loops`) and three-color DFS `definitions` DAG cycle detection with path-annotated `DslError` diagnostics
+- `BtRegistry<B, Err>` binding typed host conditions, sync/async actions, fallible actions, subtrees (`define_btree!` / `bt!`), `switch` key projectors, `random_fallback` RNGs, optional `B::clone` (`new_clonable()`), and Tokio `parallel_join` split/merge codecs
+- Flat pre-order bytecode VMs `CompiledSyncBt` (zero per-tick heap allocations, iterative explicit stack) and `CompiledAsyncBt` (inline-sync fast path, Tokio `delay_async`, snapshot-rolling `timeout`, disjoint-slice `parallel_race`, lock-free `parallel_join`) implementing `SyncTransducer`, `AsyncTransducer`, and `Describe`
+- Static `build.rs` macro source emitter `emit_bt_macro_source(&BtSpec, bb_ty, err_ty)` generating `::xform::bt!(...)` source code
+- Runnable YAML example `examples/08_bt_dsl_yaml.rs`, user guide `docs/guides/09-bt-external-dsl.md`, and VM architecture guide `docs/macros/06-bt-dsl-vm.md`
+
 ## [0.2.0] - 2026-12-29
 
 ### Added

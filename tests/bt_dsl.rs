@@ -11,6 +11,8 @@ extern crate alloc;
 mod ast_validate;
 #[path = "bt_dsl/async_tokio.rs"]
 mod async_tokio;
+#[path = "bt_dsl/codegen.rs"]
+mod codegen;
 #[path = "bt_dsl/limits_cycles.rs"]
 mod limits_cycles;
 #[path = "bt_dsl/oracle.rs"]

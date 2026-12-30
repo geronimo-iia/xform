@@ -9,6 +9,7 @@
 3. [Rust `macro_rules!` patterns](03-macro-rules-patterns.md) — mixed-site hygiene, follow-set and delimiter rules, zero-recursion repetitions, recursion-limit budgeting, `Send` borrow scoping, and `trybuild` diagnostics.
 4. [Adding an operator](04-adding-an-operator.md) — step-by-step walkthrough with `dedup_by` and the verification suite.
 5. [Behavior tree compiler](05-behavior-tree-compiler.md) — stack-based pre-order Tree IR, `BtSwitch`/`BtParallelJoin` type erasure, disjoint `parallel_race` borrows, and snapshot `timeout`.
+6. [External behavior tree DSL VM](06-bt-dsl-vm.md) — `ParamValue` deserializer, flat pre-order bytecode layout, iterative stack VM, and disjoint `parallel_race` slice splitting.
 
 ## Compiler pipeline
 
