@@ -84,6 +84,14 @@ required-features = ["bt"]
 name = "11_bt_dsl_sync"
 required-features = ["bt-dsl-json"]
 
+[[example]]
+name = "12_bt_dsl_async"
+required-features = ["bt-dsl-json", "tokio"]
+
+[[example]]
+name = "13_bt_tokio_dsl_channel"
+required-features = ["bt-dsl-json", "tokio"]
+
 [dev-dependencies]
 criterion = { version = "0.5", features = ["async_tokio"] }
 futures-util = "0.3"

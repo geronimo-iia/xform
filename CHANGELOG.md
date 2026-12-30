@@ -19,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Runnable examples `examples/08_bt_dsl_yaml.rs` and `examples/09_bt_dsl_error_hook.rs`, user guide `docs/guides/09-bt-external-dsl.md`, and VM architecture guide `docs/macros/06-bt-dsl-vm.md`
 - Criterion benchmark suite `benches/bt_bench.rs` covering `bt!` macro ZST tick throughput, `CompiledSyncBt` DSL VM tick cost, `CompiledAsyncBt` inline-sync fast path, and `parallel_race` `BoxFuture` allocation cost
 - `docs/benchmarks.md` consolidating transducer and behavior tree throughput, memory sizes, and DSL VM cost analysis
+- `examples/10_bt_retry_fallback.rs`: `bt!` macro covering `fallback`, `decision`, `guard`, `retry`, `repeat_n`, `retry_ticks`, and `cooldown` via `define_btree!`
+- `examples/11_bt_dsl_sync.rs`: `CompiledSyncBt` standalone covering `repeat_while`, `do_while`, `fallback_mem`, `retry`, `CompileLimits`, and Mermaid export
+- `examples/12_bt_dsl_async.rs`: `CompiledAsyncBt` standalone covering `action_async`, `try_action_async`, `timeout` snapshot rollback, `parallel_race`, and `on_error` hook
+- `examples/13_bt_tokio_dsl_channel.rs`: `CompiledAsyncBt` spliced into `xform!` via `pipe_async`, driven by `run_channel`, with hot JSON policy swap against the same `BtRegistry`
 
 ### Changed
 
