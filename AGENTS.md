@@ -82,3 +82,4 @@ cargo test --doc --all-features
 
 - **[docs/guides/README.md](docs/guides/README.md)** — User guides (getting started, execution modes, operators, async, composition, errors, `no_std`).
 - **[docs/macros/README.md](docs/macros/README.md)** — Macro compiler architecture, stage IR, codegen engines, `macro_rules!` patterns, and adding an operator.
+- **[docs/skills/xform-macros/SKILL.md](docs/skills/xform-macros/SKILL.md)** — Agent skill for quickly implementing transducers and behavior trees with the macro API.

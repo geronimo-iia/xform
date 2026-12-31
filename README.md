@@ -273,9 +273,9 @@ cargo run --example 10_bt_retry_fallback --features bt
 cargo run --example 11_bt_dsl_sync --features bt-dsl-json
 cargo run --example 12_bt_dsl_async --features "bt-dsl-json tokio"
 cargo run --example 13_bt_tokio_dsl_channel --features "bt-dsl-json tokio"
-cargo run --example 12_bt_dsl_async --features "bt-dsl-json tokio"
-cargo run --example 13_bt_tokio_dsl_channel --features "bt-dsl-json tokio"
 ```
+
+An experimental agent skill for implementing transducers and behavior trees with the macro API is available at [`docs/skills/xform-macros/SKILL.md`](docs/skills/xform-macros/SKILL.md).
 
 Dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE).
 
