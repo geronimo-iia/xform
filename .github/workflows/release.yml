@@ -39,6 +39,8 @@ jobs:
         run: |
           cargo check --no-default-features --features alloc
           cargo check --no-default-features --features "alloc bt"
+          cargo check --no-default-features --features "alloc bt-dsl"
+          cargo check --no-default-features --features "alloc bt-dsl-json"
           cargo check --no-default-features --features all
 
       - name: Clippy

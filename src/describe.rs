@@ -275,13 +275,19 @@ fn render_tree_stages(out: &mut String, stages: &[StageDescriptor], prefix: &str
     }
 }
 
-/// Internal tracing hook invoked on entry to explicitly labeled stages.
+/// Internal tracing hook invoked on entry to stages and BT instructions.
 #[doc(hidden)]
 #[inline(always)]
 #[allow(clippy::inline_always)]
-pub fn trace_stage_enter(stage: &'static str, operator: &'static str) {
+pub fn trace_stage_enter(stage: Option<&str>, operator: &'static str) {
     #[cfg(feature = "tracing")]
-    tracing::trace!(stage = stage, operator = operator, "stage enter");
+    {
+        if let Some(stage) = stage {
+            tracing::trace!(stage = stage, operator = operator, "stage enter");
+        } else {
+            tracing::trace!(operator = operator, "stage enter");
+        }
+    }
     #[cfg(not(feature = "tracing"))]
     let _ = (stage, operator);
 }
@@ -290,7 +296,7 @@ pub fn trace_stage_enter(stage: &'static str, operator: &'static str) {
 #[doc(hidden)]
 #[inline(always)]
 #[allow(clippy::inline_always)]
-pub fn trace_stage_error(stage: Option<&'static str>, operator: &'static str) {
+pub fn trace_stage_error(stage: Option<&str>, operator: &'static str) {
     #[cfg(feature = "tracing")]
     {
         if let Some(stage) = stage {

@@ -8,6 +8,13 @@
 6. [Error Handling](06-error-handling.md) — Short-circuiting, recovery patterns, and channel errors
 7. [no_std Support](07-no-std.md) — Feature flags and `alloc`-only builds
 8. [Behavior Trees](08-behavior-trees.md) — Compile-time fused `bt!` and `define_btree!` trees
+9. [External Behavior Tree DSL](09-bt-external-dsl.md) — Runtime YAML/JSON/serde trees, `BtRegistry`, and `CompileLimits`
+
+## Concepts
+
+- [Transducers](concepts/transducers.md) — Decoupling transformation logic from sync/async transport
+- [Zero-Cost ZST Fusion](concepts/zero-cost-zst-fusion.md) — Loop fusion and zero-sized stateless pipelines
+- [Flat Async Futures](concepts/flat-async-futures.md) — Keeping `push_async` future sizes bounded without nested combinators
 
 ## Quick Reference
 
@@ -78,6 +85,11 @@ xform = { version = "0.2", features = ["tokio"] }
 xform = { version = "0.2", features = ["bt"] }
 xform = { version = "0.2", features = ["bt", "tokio"] }
 
+# External Behavior Tree DSL (serde core, JSON, or YAML)
+xform = { version = "0.2", features = ["bt-dsl"] }
+xform = { version = "0.2", features = ["bt-dsl-json"] }
+xform = { version = "0.2", features = ["bt-dsl-yaml", "tokio"] }
+
 # Stream adapter only
 xform = { version = "0.2", features = ["futures"] }
 
@@ -90,3 +102,5 @@ xform = { version = "0.2", features = ["serde", "tracing"] }
 # Everything enabled (for applications; prefer granular features in libraries)
 xform = { version = "0.2", features = ["all"] }
 ```
+
+Want to see how the macro compiler generates this state machine? Read [Macro Compiler Internals](../macros/README.md).

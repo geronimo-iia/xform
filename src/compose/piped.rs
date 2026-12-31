@@ -74,7 +74,7 @@ where
         F: FnMut(Self::Out) -> Result<ControlFlow<()>, Self::Err>,
     {
         if let Some(lbl) = self.label {
-            trace_stage_enter(lbl, self.operator);
+            trace_stage_enter(Some(lbl), self.operator);
         }
         self.sub.push_sync(val, on_item)
     }
@@ -96,7 +96,7 @@ where
         if let Some(lbl) = self.label {
             let op = self.operator;
             let traced = upstream.into_iter().inspect(move |_| {
-                trace_stage_enter(lbl, op);
+                trace_stage_enter(Some(lbl), op);
             });
             self.sub.drive_sync(traced, on_item)
         } else {
@@ -113,7 +113,7 @@ where
         let op = self.operator;
         let traced = upstream.into_iter().inspect(move |_| {
             if let Some(lbl) = label {
-                trace_stage_enter(lbl, op);
+                trace_stage_enter(Some(lbl), op);
             }
         });
         self.sub.into_iter_sync(traced)
@@ -128,7 +128,7 @@ where
         let op = self.operator;
         let traced = upstream.into_iter().inspect(move |_| {
             if let Some(lbl) = label {
-                trace_stage_enter(lbl, op);
+                trace_stage_enter(Some(lbl), op);
             }
         });
         self.sub.collect_sync(traced)
@@ -149,7 +149,7 @@ where
             if res.is_ok()
                 && let Some(lbl) = label
             {
-                trace_stage_enter(lbl, op);
+                trace_stage_enter(Some(lbl), op);
             }
         });
         self.sub.__into_try_iter_sync(traced)
@@ -174,7 +174,7 @@ where
         Fut: Future<Output = Result<ControlFlow<()>, Self::Err>> + Send,
     {
         if let Some(lbl) = self.label {
-            trace_stage_enter(lbl, self.operator);
+            trace_stage_enter(Some(lbl), self.operator);
         }
         self.sub.push_async(val, on_item)
     }
@@ -203,7 +203,7 @@ where
         S: AsyncSink<Self::Out, Err = Self::Err>,
     {
         if let Some(lbl) = self.label {
-            trace_stage_enter(lbl, self.operator);
+            trace_stage_enter(Some(lbl), self.operator);
         }
         self.sub.__push_sink_async(val, sink)
     }

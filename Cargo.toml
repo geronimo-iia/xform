@@ -1,6 +1,6 @@
 [package]
 name = "xform"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT OR Apache-2.0"
@@ -16,19 +16,24 @@ all-features = true
 [features]
 default = ["std"]
 alloc = []
-std = ["alloc", "futures-core?/std", "serde?/std", "tracing?/std"]
+std = ["alloc", "futures-core?/std", "serde?/std", "serde_json?/std", "tracing?/std"]
 bt = ["alloc"]
+bt-dsl = ["bt", "serde"]
+bt-dsl-json = ["bt-dsl", "dep:serde_json"]
+bt-dsl-yaml = ["bt-dsl", "dep:serde-saphyr"]
 futures = ["std", "dep:futures-core"]
 tokio = ["std", "futures", "dep:tokio", "dep:tokio-util"]
 serde = ["alloc", "dep:serde"]
 tracing = ["alloc", "dep:tracing"]
-all = ["std", "bt", "futures", "tokio", "serde", "tracing"]
+all = ["std", "bt", "bt-dsl", "bt-dsl-json", "bt-dsl-yaml", "futures", "tokio", "serde", "tracing"]
 
 [dependencies]
 futures-core = { version = "0.3", default-features = false, optional = true }
 tokio = { version = "1", features = ["sync", "macros", "time"], optional = true }
 tokio-util = { version = "0.7", default-features = false, features = ["rt"], optional = true }
 serde = { version = "1", default-features = false, features = ["derive", "alloc"], optional = true }
+serde_json = { version = "1", default-features = false, features = ["alloc"], optional = true }
+serde-saphyr = { version = "3", optional = true }
 tracing = { version = "0.1", default-features = false, optional = true }
 
 [lib]
@@ -37,6 +42,11 @@ bench = false
 [[bench]]
 name = "fusion_bench"
 harness = false
+
+[[bench]]
+name = "bt_bench"
+harness = false
+required-features = ["bt", "bt-dsl", "tokio"]
 
 [[example]]
 name = "03_tokio_channel_actor"
@@ -57,6 +67,30 @@ required-features = ["bt", "tokio"]
 [[example]]
 name = "07_futures_stream"
 required-features = ["futures"]
+
+[[example]]
+name = "08_bt_dsl_yaml"
+required-features = ["bt-dsl-yaml", "tokio"]
+
+[[example]]
+name = "09_bt_dsl_error_hook"
+required-features = ["bt-dsl", "tokio"]
+
+[[example]]
+name = "10_bt_retry_fallback"
+required-features = ["bt"]
+
+[[example]]
+name = "11_bt_dsl_sync"
+required-features = ["bt-dsl-json"]
+
+[[example]]
+name = "12_bt_dsl_async"
+required-features = ["bt-dsl-json", "tokio"]
+
+[[example]]
+name = "13_bt_tokio_dsl_channel"
+required-features = ["bt-dsl-json", "tokio"]
 
 [dev-dependencies]
 criterion = { version = "0.5", features = ["async_tokio"] }
